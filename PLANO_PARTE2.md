@@ -25,9 +25,9 @@ Segurança de Redes e Sistemas de Informação – ISCTE
 ## Progresso geral
 
 - [x] Fase 0 – Preparação
-- [ ] Fase 1 – Definições
-- [ ] Fase 2 – Backend de teste
-- [ ] Fase 3 – Núcleo do middleware
+- [x] Fase 1 – Definições
+- [x] Fase 2 – Backend de teste
+- [x] Fase 3 – Núcleo do middleware
 - [ ] Fase 4 – Componente adaptativo
 - [ ] Fase 5 – Testes funcionais e de segurança
 - [ ] Fase 6 – Benchmarks e comparativos
@@ -58,18 +58,18 @@ Segurança de Redes e Sistemas de Informação – ISCTE
 
 Seguir esta ordem, porque cada componente depende do anterior.
 
-- [ ] **8.** **Autenticação e identificação do perfil:** validar assinatura e validade do token e extrair o perfil dele, nunca de um parâmetro do pedido. Devolver 401/403 sem contactar o backend.
-- [ ] **9.** **Encaminhamento:** reenviar o pedido autorizado ao backend e receber a resposta completa.
-- [ ] **10.** **Motor de políticas:** carregar a configuração, selecionar regras por (recurso, perfil), omitir por defeito os campos não previstos e aplicar *fail-closed* (se a política falhar, recusar a resposta).
-- [ ] **11.** **Transformadores:**
-  - [ ] manter
-  - [ ] omitir
-  - [ ] mascarar
-  - [ ] generalizar
-  - [ ] pseudonimizar (HMAC-SHA256, chave fora do código e da configuração)
-  - [ ] agregar (respeitando o `k` mínimo)
-- [ ] **12.** **Entrega da resposta:** erros e cabeçalhos que não revelam detalhes internos do backend.
-- [ ] **13.** **Registo e métricas:** perfil, recurso, latência, `S_orig`, `S_trans` e ∆D, sem dados pessoais nos logs.
+- [x] **8.** **Autenticação e identificação do perfil:** validar assinatura e validade do token e extrair o perfil dele, nunca de um parâmetro do pedido. Devolver 401/403 sem contactar o backend.
+- [x] **9.** **Encaminhamento:** reenviar o pedido autorizado ao backend e receber a resposta completa.
+- [x] **10.** **Motor de políticas:** carregar a configuração, selecionar regras por (recurso, perfil), omitir por defeito os campos não previstos e aplicar *fail-closed* (se a política falhar, recusar a resposta).
+- [x] **11.** **Transformadores:**
+  - [x] manter
+  - [x] omitir
+  - [x] mascarar
+  - [x] generalizar
+  - [x] pseudonimizar (HMAC-SHA256, chave fora do código e da configuração)
+  - [x] agregar (respeitando o `k` mínimo)
+- [x] **12.** **Entrega da resposta:** erros e cabeçalhos que não revelam detalhes internos do backend.
+- [x] **13.** **Registo e métricas:** perfil, recurso, latência, `S_orig`, `S_trans` e ∆D, sem dados pessoais nos logs.
 
 ## Fase 4 – Componente adaptativo (Capítulo 4)
 
