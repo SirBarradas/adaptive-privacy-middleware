@@ -28,8 +28,8 @@ Segurança de Redes e Sistemas de Informação – ISCTE
 - [x] Fase 1 – Definições
 - [x] Fase 2 – Backend de teste
 - [x] Fase 3 – Núcleo do middleware
-- [ ] Fase 4 – Componente adaptativo
-- [ ] Fase 5 – Testes funcionais e de segurança
+- [x] Fase 4 – Componente adaptativo
+- [x] Fase 5 – Testes funcionais e de segurança
 - [ ] Fase 6 – Benchmarks e comparativos
 - [ ] Fase 7 – Validação do protótipo
 - [ ] Fase 8 – Repositório e reprodutibilidade
@@ -75,21 +75,21 @@ Seguir esta ordem, porque cada componente depende do anterior.
 
 > Só avançar depois de as Fases 2, 3 e 5 estarem fechadas.
 
-- [ ] **14.** Implementar o cálculo da entropia **H(X)** dos atributos antes e depois da transformação.
-- [ ] **15.** Implementar uma função simples de risco **R(t)** (ex.: origem do pedido, horário, finalidade declarada) e a variante de política mais restritiva quando R(t) ultrapassa o limiar.
-- [ ] **16.** Concretizar a utilidade **U ≥ U_min** (ex.: percentagem de campos úteis mantidos). Se não houver tempo, documentar como limitação.
+- [x] **14.** Implementar o cálculo da entropia **H(X)** dos atributos antes e depois da transformação.
+- [x] **15.** Implementar uma função simples de risco **R(t)** (ex.: origem do pedido, horário, finalidade declarada) e a variante de política mais restritiva quando R(t) ultrapassa o limiar.
+- [x] **16.** Concretizar a utilidade **U ≥ U_min** (ex.: percentagem de campos úteis mantidos). Se não houver tempo, documentar como limitação.
 
 ## Fase 5 – Testes funcionais e de segurança *(Testes – parte dos 6 valores)*
 
-- [ ] **17.** Escrever testes automáticos (`pytest`) que verifiquem que:
-  - [ ] cada perfil recebe exatamente os campos e transformações previstos;
-  - [ ] token ausente, inválido, expirado ou adulterado é rejeitado;
-  - [ ] passar `?perfil=admin` ou um cabeçalho forjado não tem efeito;
-  - [ ] campos novos no backend não são expostos;
-  - [ ] uma falha na política resulta em recusa e não no payload original;
-  - [ ] agregações abaixo de `k` não são divulgadas;
-  - [ ] os logs não contêm dados pessoais;
-  - [ ] o backend não é acessível diretamente.
+- [x] **17.** Escrever testes automáticos (`pytest`) que verifiquem que:
+  - [x] cada perfil recebe exatamente os campos e transformações previstos;
+  - [x] token ausente, inválido, expirado ou adulterado é rejeitado;
+  - [x] passar `?perfil=admin` ou um cabeçalho forjado não tem efeito;
+  - [x] campos novos no backend não são expostos;
+  - [x] uma falha na política resulta em recusa e não no payload original;
+  - [x] agregações abaixo de `k` não são divulgadas;
+  - [x] os logs não contêm dados pessoais;
+  - [x] o backend não é acessível diretamente.
 
 ## Fase 6 – Benchmarks e comparativos *(Testes – parte dos 6 valores)*
 
