@@ -3,15 +3,23 @@
 Carrega e valida o ficheiro de políticas YAML, seleciona as regras por
 ``(recurso, perfil)``, omite por defeito campos não previstos e aplica
 *fail-closed* perante qualquer erro ou ausência de política.
+
+Fase 4: cada perfil pode ter uma variante ``restrita`` (aplicada quando o
+risco do contexto R(t) é elevado) e um ``u_min``. No carregamento valida-se que
+a variante é pelo menos tão restritiva como a política normal e que cumpre
+U >= U_min (ver ``middleware/risco.py`` e ``middleware/utilidade.py``).
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from middleware.risco import ConfigRisco, config_risco_de_dict
+from middleware.utilidade import calcular_utilidade, cumpre_minimo, validar_pesos
 
 CAMINHO_POLITICAS_POR_DEFEITO = (
     Path(__file__).resolve().parent.parent / "policies" / "politicas.yaml"
@@ -55,6 +63,8 @@ class PoliticaPerfil:
     campos: dict[str, RegraCampo] = field(default_factory=dict)
     k_min: int | None = None
     agregacoes: tuple[RegraAgregacao, ...] = ()
+    u_min: float | None = None
+    restrita: "PoliticaPerfil | None" = None
 
 
 TransformadorCampo = Callable[[str, Any, RegraCampo], Any]
@@ -131,6 +141,94 @@ def _validar_politica_perfil(
     perfil_raw: Any, recurso: str, perfil: str
 ) -> PoliticaPerfil:
     contexto = f"({recurso}, {perfil})"
+    base = _validar_politica_base(perfil_raw, contexto)
+
+    u_min = perfil_raw.get("u_min")
+    if u_min is not None and (
+        isinstance(u_min, bool)
+        or not isinstance(u_min, (int, float))
+        or not 0.0 <= float(u_min) <= 1.0
+    ):
+        raise ErroPolitica(f"'u_min' inválido em {contexto}.")
+
+    restrita = None
+    if "restrita" in perfil_raw:
+        restrita_raw = perfil_raw["restrita"]
+        if isinstance(restrita_raw, dict) and (
+            "restrita" in restrita_raw or "u_min" in restrita_raw
+        ):
+            raise ErroPolitica(
+                f"A variante restrita não pode ter 'restrita' nem 'u_min' em {contexto}."
+            )
+        restrita = _validar_politica_base(restrita_raw, f"{contexto}.restrita")
+        if restrita.modo != base.modo:
+            raise ErroPolitica(
+                f"A variante restrita tem de usar o mesmo modo em {contexto}."
+            )
+
+    return replace(
+        base,
+        u_min=float(u_min) if u_min is not None else None,
+        restrita=restrita,
+    )
+
+
+def _utilidade_politica(
+    politica: PoliticaPerfil, pesos: Mapping[str, float]
+) -> float | None:
+    if politica.modo != "registos":
+        return None
+    return calcular_utilidade((r.acao for r in politica.campos.values()), pesos)
+
+
+def _validar_variante(
+    politica: PoliticaPerfil, pesos: Mapping[str, float], contexto: str
+) -> None:
+    """Garante que a variante restrita nunca expõe mais do que a normal e U >= U_min."""
+    restrita = politica.restrita
+
+    if politica.modo == "registos":
+        if politica.u_min is not None:
+            u_normal = _utilidade_politica(politica, pesos)
+            if not cumpre_minimo(u_normal, politica.u_min):
+                raise ErroPolitica(f"Política normal com U < u_min em {contexto}.")
+        if restrita is None:
+            return
+        if politica.u_min is None:
+            raise ErroPolitica(f"Variante restrita requer 'u_min' em {contexto}.")
+
+        for campo, regra in restrita.campos.items():
+            normal = politica.campos.get(campo)
+            if normal is None:
+                raise ErroPolitica(
+                    f"Variante restrita expõe '{campo}', ausente da política normal "
+                    f"em {contexto}."
+                )
+            peso_r, peso_n = pesos[regra.acao], pesos[normal.acao]
+            if peso_r > peso_n or (peso_r == peso_n and regra.acao != normal.acao):
+                raise ErroPolitica(
+                    f"Variante restrita menos restritiva no campo '{campo}' em {contexto}."
+                )
+
+        u_restrita = _utilidade_politica(restrita, pesos)
+        if not cumpre_minimo(u_restrita, politica.u_min):
+            raise ErroPolitica(
+                f"Variante restrita com U={u_restrita} < u_min={politica.u_min} "
+                f"em {contexto}."
+            )
+        return
+
+    if restrita is None:
+        return
+    if restrita.k_min < politica.k_min:
+        raise ErroPolitica(f"Variante restrita com k_min menor em {contexto}.")
+    if not set(restrita.agregacoes) <= set(politica.agregacoes):
+        raise ErroPolitica(
+            f"Variante restrita com agregações não previstas na normal em {contexto}."
+        )
+
+
+def _validar_politica_base(perfil_raw: Any, contexto: str) -> PoliticaPerfil:
     if not isinstance(perfil_raw, dict):
         raise ErroPolitica(f"Política inválida em {contexto}.")
 
@@ -153,19 +251,42 @@ def _validar_politica_perfil(
 class MotorPoliticas:
     """Seleciona e aplica políticas de privacidade por ``(recurso, perfil)``."""
 
-    def __init__(self, politicas: dict[tuple[str, str], PoliticaPerfil]) -> None:
+    def __init__(
+        self,
+        politicas: dict[tuple[str, str], PoliticaPerfil],
+        config_risco: ConfigRisco | None = None,
+        pesos_utilidade: Mapping[str, float] | None = None,
+    ) -> None:
         if not politicas:
             raise ErroPolitica("Nenhuma política carregada.")
         self._politicas = dict(politicas)
+        self.config_risco = config_risco
+        self.pesos_utilidade = dict(pesos_utilidade or validar_pesos(None))
 
-    def obter_politica(self, recurso: str, perfil: str) -> PoliticaPerfil:
-        """Devolve a política para ``(recurso, perfil)`` ou falha fechada."""
+    def obter_politica(
+        self, recurso: str, perfil: str, restrita: bool = False
+    ) -> PoliticaPerfil:
+        """Devolve a política (normal ou restrita) de ``(recurso, perfil)`` ou falha fechada."""
         politica = self._politicas.get((recurso, perfil))
         if politica is None:
             raise ErroPolitica(
                 f"Sem política definida para o recurso '{recurso}' e perfil '{perfil}'."
             )
+        if restrita:
+            if politica.restrita is None:
+                raise ErroPolitica(
+                    f"Sem variante restrita para o recurso '{recurso}' e perfil '{perfil}'."
+                )
+            return politica.restrita
         return politica
+
+    def utilidade(
+        self, recurso: str, perfil: str, restrita: bool = False
+    ) -> float | None:
+        """U da política aplicada (``None`` em modo agregado)."""
+        return _utilidade_politica(
+            self.obter_politica(recurso, perfil, restrita), self.pesos_utilidade
+        )
 
     def filtrar_registo(
         self,
@@ -207,9 +328,10 @@ class MotorPoliticas:
         dados: Any,
         transformar: TransformadorCampo | None = None,
         agregar: AgregadorDados | None = None,
+        restrita: bool = False,
     ) -> Any:
-        """Aplica a política de ``(recurso, perfil)`` aos dados do backend."""
-        politica = self.obter_politica(recurso, perfil)
+        """Aplica a política (normal ou restrita) de ``(recurso, perfil)`` aos dados."""
+        politica = self.obter_politica(recurso, perfil, restrita)
 
         if politica.modo == "registos":
             if isinstance(dados, list):
@@ -261,6 +383,17 @@ def carregar_politicas(caminho: str | Path | None = None) -> MotorPoliticas:
     if not isinstance(recursos_raw, dict) or not recursos_raw:
         raise ErroPolitica("Secção 'recursos' ausente ou vazia.")
 
+    try:
+        utilidade_raw = dados.get("utilidade")
+        if utilidade_raw is not None and not isinstance(utilidade_raw, dict):
+            raise ValueError("Secção 'utilidade' inválida.")
+        pesos = validar_pesos((utilidade_raw or {}).get("pesos"))
+        config_risco = (
+            config_risco_de_dict(dados["risco"]) if "risco" in dados else None
+        )
+    except ValueError as exc:
+        raise ErroPolitica(str(exc)) from exc
+
     politicas: dict[tuple[str, str], PoliticaPerfil] = {}
     for nome_recurso, bloco_recurso in recursos_raw.items():
         if not isinstance(nome_recurso, str) or not nome_recurso.strip():
@@ -275,8 +408,13 @@ def carregar_politicas(caminho: str | Path | None = None) -> MotorPoliticas:
         for nome_perfil, perfil_raw in perfis_raw.items():
             if not isinstance(nome_perfil, str) or not nome_perfil.strip():
                 raise ErroPolitica(f"Nome de perfil inválido em '{nome_recurso}'.")
-            politicas[(nome_recurso, nome_perfil)] = _validar_politica_perfil(
-                perfil_raw, nome_recurso, nome_perfil
-            )
+            politica = _validar_politica_perfil(perfil_raw, nome_recurso, nome_perfil)
+            contexto = f"({nome_recurso}, {nome_perfil})"
+            if config_risco is not None and politica.restrita is None:
+                raise ErroPolitica(
+                    f"Secção 'risco' definida mas sem variante restrita em {contexto}."
+                )
+            _validar_variante(politica, pesos, contexto)
+            politicas[(nome_recurso, nome_perfil)] = politica
 
-    return MotorPoliticas(politicas)
+    return MotorPoliticas(politicas, config_risco=config_risco, pesos_utilidade=pesos)
