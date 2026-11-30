@@ -24,6 +24,23 @@ Políticas de privacidade por recurso e perfil, em [`politicas.yaml`](politicas.
 
 Cada agregação tem `nome`, `funcao` (`contagem` ou `media`), `agrupar_por` e, para `media`, o `campo`. Os grupos com menos de `k_min` registos são suprimidos.
 
+## Componente adaptativo (Fase 4)
+
+Ver [`docs/fase4-adaptativo.md`](../docs/fase4-adaptativo.md).
+
+| Secção | Onde | Conteúdo |
+|---|---|---|
+| `risco` | raiz | `limiar` θ, `pesos` (`origem`, `horario`, `finalidade`, soma ≤ 1), `redes_confianca` (CIDR), `horario` (`inicio`, `fim`), `finalidades` aceites no cabeçalho `X-Finalidade` |
+| `utilidade` | raiz | `pesos` por ação para U (`manter` = 1 e `omitir` = 0 são fixos) |
+| `u_min` | perfil (`registos`) | utilidade mínima da variante restrita |
+| `restrita` | perfil | variante aplicada quando R(t) > θ e `RISCO_ATIVO=1`; mesmo formato do perfil |
+
+Validação no arranque (*fail-closed*):
+
+- se existe a secção `risco`, todos os perfis têm de ter `restrita`;
+- a variante restrita nunca pode expor mais do que a normal: só usa campos que a normal prevê, cada um com uma ação de peso menor ou igual (e, se o peso for igual, a mesma ação); no modo agregado, `k_min` ≥ e só agregações que a normal já tem;
+- U(restrita) ≥ `u_min`.
+
 ## Regras gerais
 
 - Campos não previstos na política são **omitidos por defeito**.

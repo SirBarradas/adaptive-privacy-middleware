@@ -7,8 +7,9 @@ Executar a partir da raiz do repositório:
 import logging
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -26,6 +27,7 @@ from middleware.encaminhamento import (
     ErroBackend,
     pedir_ao_backend,
 )
+from middleware.entropia import entropia_resposta, entropia_total
 from middleware.metricas import ColetorMetricas, tamanho_json_bytes
 from middleware.politicas import ErroPolitica, MotorPoliticas, carregar_politicas
 from middleware.resposta import (
@@ -34,7 +36,22 @@ from middleware.resposta import (
     registar_gestores_erro,
     resposta_erro,
 )
+from middleware.risco import CABECALHO_FINALIDADE, calcular_risco, risco_elevado
 from middleware.transformadores import criar_agregador, criar_transformador
+
+VALORES_VERDADEIROS = frozenset({"1", "true", "sim", "yes", "on"})
+
+
+def _env_bool(nome: str, por_defeito: bool) -> bool:
+    valor = os.environ.get(nome)
+    if valor is None or not valor.strip():
+        return por_defeito
+    return valor.strip().lower() in VALORES_VERDADEIROS
+
+
+def _relogio_local() -> datetime:
+    """Hora local do servidor (usada pelo fator horário de R(t))."""
+    return datetime.now().astimezone()
 
 
 def criar_app(
@@ -47,11 +64,15 @@ def criar_app(
     motor_politicas: MotorPoliticas | None = None,
     pseudonim_key: str | None = None,
     coletor_metricas: ColetorMetricas | None = None,
+    risco_ativo: bool | None = None,
+    relogio: Callable[[], datetime] | None = None,
+    calcular_entropia: bool | None = None,
 ) -> FastAPI:
     """Cria a aplicação do middleware.
 
     Sem argumentos, lê ``JWT_SECRET``, ``BACKEND_KEY`` e ``BACKEND_URL``
-    das variáveis de ambiente.
+    das variáveis de ambiente, e ainda ``RISCO_ATIVO`` (componente adaptativo,
+    desligado por defeito) e ``METRICAS_ENTROPIA`` (ligado por defeito).
     """
     segredo = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
     if not segredo:
@@ -84,6 +105,20 @@ def criar_app(
     transformador = criar_transformador(chave_pseudonimo)
     agregador = criar_agregador()
     coletor = coletor_metricas if coletor_metricas is not None else ColetorMetricas()
+
+    adaptativo = (
+        risco_ativo if risco_ativo is not None else _env_bool("RISCO_ATIVO", False)
+    )
+    config_risco = motor.config_risco
+    if adaptativo and config_risco is None:
+        # Fail-closed: pediu-se adaptação ao risco mas a política não a define.
+        raise RuntimeError("RISCO_ATIVO ligado mas 'politicas.yaml' não tem secção 'risco'.")
+    obter_instante = relogio if relogio is not None else _relogio_local
+    com_entropia = (
+        calcular_entropia
+        if calcular_entropia is not None
+        else _env_bool("METRICAS_ENTROPIA", True)
+    )
 
     cliente_backend = httpx.AsyncClient(
         base_url=url_backend,
@@ -138,10 +173,28 @@ def criar_app(
         request.state.identidade = identidade
         return preparar_resposta(await call_next(request))
 
-    async def _encaminhar(recurso: str, caminho: str, perfil: str):
+    async def _encaminhar(recurso: str, caminho: str, request: Request):
         inicio = time.perf_counter()
+        perfil = request.state.identidade.perfil
         s_orig = 0
         s_trans = 0
+        utilidade = None
+        h_orig = None
+        h_trans = None
+
+        # Fase 4: R(t) decide se se aplica a variante restrita da política.
+        risco = None
+        restrita = False
+        if adaptativo:
+            origem = request.client.host if request.client else None
+            risco = calcular_risco(
+                origem,
+                obter_instante(),
+                request.headers.get(CABECALHO_FINALIDADE),
+                config_risco,
+            )
+            restrita = risco_elevado(risco, config_risco)
+        variante = "restrita" if restrita else "normal"
 
         def _registar(status: int) -> None:
             coletor.registar(
@@ -149,10 +202,13 @@ def criar_app(
                 status_code=status,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=s_orig, s_trans=s_trans,
+                risco=risco, variante=variante, utilidade=utilidade,
+                h_orig=h_orig, h_trans=h_trans,
             )
 
         try:
-            motor.obter_politica(recurso, perfil)
+            politica = motor.obter_politica(recurso, perfil, restrita)
+            utilidade = motor.utilidade(recurso, perfil, restrita)
         except ErroPolitica:
             _registar(403)
             return resposta_erro(403)
@@ -175,26 +231,26 @@ def criar_app(
                 dados,
                 transformar=transformador,
                 agregar=agregador,
+                restrita=restrita,
             )
         except ErroPolitica:
             _registar(403)
             return resposta_erro(403)
 
         s_trans = tamanho_json_bytes(dados_filtrados)
+        if com_entropia:
+            h_orig = entropia_total(dados)
+            h_trans = entropia_resposta(dados_filtrados, politica.modo == "agregado")
         _registar(status_code)
         return JSONUtf8(dados_filtrados, status_code=status_code)
 
     @app.get("/clientes")
     async def listar_clientes(request: Request):
-        return await _encaminhar(
-            "clientes", "/clientes", request.state.identidade.perfil
-        )
+        return await _encaminhar("clientes", "/clientes", request)
 
     @app.get("/clientes/{cliente_id}")
     async def obter_cliente(cliente_id: int, request: Request):
-        return await _encaminhar(
-            "clientes", f"/clientes/{cliente_id}", request.state.identidade.perfil
-        )
+        return await _encaminhar("clientes", f"/clientes/{cliente_id}", request)
 
     @app.get("/metricas")
     async def obter_metricas(request: Request):
@@ -216,4 +272,7 @@ if __name__ == "__main__":
         host=os.environ.get("MIDDLEWARE_HOST", "127.0.0.1"),
         port=int(os.environ.get("MIDDLEWARE_PORT", 8000)),
         server_header=False,
+        # O access log do uvicorn regista o IP do cliente (dado pessoal no RGPD);
+        # as métricas próprias (middleware.metricas) já registam o necessário sem PII.
+        access_log=False,
     )
