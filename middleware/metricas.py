@@ -2,6 +2,9 @@
 
 Mede ``S_orig``, ``S_trans``, ``∆D`` (%) e latência por pedido,
 registando apenas metadados operacionais (sem dados pessoais nos logs).
+
+Fase 4: regista também R(t), a variante aplicada (``normal``/``restrita``),
+a utilidade U e a entropia H(X) antes/depois. O IP de origem nunca é registado.
 """
 
 from collections import deque
@@ -27,6 +30,12 @@ class RegistoMetrica:
     s_orig: int
     s_trans: int
     delta_d: float
+    # Fase 4 (componente adaptativo); None quando não aplicável ou desligado.
+    risco: float | None = None
+    variante: str | None = None
+    utilidade: float | None = None
+    h_orig: float | None = None
+    h_trans: float | None = None
 
 
 def tamanho_json_bytes(dados: Any) -> int:
@@ -45,6 +54,14 @@ def calcular_delta_d(s_orig: int, s_trans: int) -> float:
     return round(((s_orig - s_trans) / s_orig) * 100, 2)
 
 
+def _media(valores: list[float | None]) -> float | None:
+    """Média dos valores definidos (``None`` se nenhum)."""
+    definidos = [v for v in valores if v is not None]
+    if not definidos:
+        return None
+    return round(sum(definidos) / len(definidos), 4)
+
+
 class ColetorMetricas:
     """Armazena métricas recentes em memória e emite logs estruturados sem PII."""
 
@@ -61,6 +78,11 @@ class ColetorMetricas:
         latencia_ms: float,
         s_orig: int,
         s_trans: int,
+        risco: float | None = None,
+        variante: str | None = None,
+        utilidade: float | None = None,
+        h_orig: float | None = None,
+        h_trans: float | None = None,
     ) -> RegistoMetrica:
         entrada = RegistoMetrica(
             timestamp=datetime.now(timezone.utc).isoformat(),
@@ -72,6 +94,11 @@ class ColetorMetricas:
             s_orig=s_orig,
             s_trans=s_trans,
             delta_d=calcular_delta_d(s_orig, s_trans),
+            risco=risco,
+            variante=variante,
+            utilidade=utilidade,
+            h_orig=h_orig,
+            h_trans=h_trans,
         )
         self._registos.append(entrada)
         logger.info(json.dumps(asdict(entrada), ensure_ascii=False))
@@ -96,6 +123,9 @@ class ColetorMetricas:
                 "s_orig_medio": round(sum(i.s_orig for i in itens) / n, 1),
                 "s_trans_medio": round(sum(i.s_trans for i in itens) / n, 1),
                 "delta_d_medio": round(sum(i.delta_d for i in itens) / n, 2),
+                "h_orig_medio": _media([i.h_orig for i in itens]),
+                "h_trans_medio": _media([i.h_trans for i in itens]),
+                "pedidos_restritos": sum(1 for i in itens if i.variante == "restrita"),
             }
 
         return {

@@ -9,8 +9,28 @@
 # Ações por campo: manter, omitir, mascarar, pseudonimizar, generalizar.
 # Perfis em modo "agregado" não recebem registos individuais, apenas agregações,
 # e cada grupo com menos de k_min registos não é divulgado.
+#
+# Componente adaptativo (Fase 4, Capítulo 4 da Parte 1):
+# - "risco" define R(t) = soma ponderada de fatores binários do pedido; se R(t) > limiar,
+#   aplica-se a variante "restrita" do perfil (só quando RISCO_ATIVO=1).
+# - "utilidade" define o peso de cada ação para U = média dos pesos dos campos.
+# - Cada perfil em modo "registos" com variante restrita tem um "u_min": a variante tem de
+#   cumprir U >= u_min e nunca pode expor mais do que a política normal (validado no arranque).
 
 versao: 1
+
+risco:
+  limiar: 0.5                      # R(t) > 0.5 -> variante restrita
+  pesos:
+    origem: 0.4                    # IP fora das redes de confiança
+    horario: 0.3                   # pedido fora do horário de funcionamento
+    finalidade: 0.3                # X-Finalidade ausente ou desconhecida
+  redes_confianca: ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "192.168.0.0/16"]
+  horario: { inicio: 8, fim: 20 }  # [08:00, 20:00) hora local do servidor
+  finalidades: [gestao_clientes, analise_estatistica, auditoria]
+
+utilidade:
+  pesos: { manter: 1.0, generalizar: 0.5, pseudonimizar: 0.5, mascarar: 0.25, omitir: 0.0 }
 
 recursos:
   clientes:
@@ -29,6 +49,20 @@ recursos:
           concelho:      { acao: manter }
           distrito:      { acao: manter }
           saldo:         { acao: manter }
+        u_min: 0.6
+        restrita:                                                          # U = 0.65
+          modo: registos
+          campos:
+            id:            { acao: manter }
+            nome:          { acao: manter }
+            email:         { acao: mascarar, manter_inicio: 1, manter_dominio: true }
+            nif:           { acao: mascarar, manter_fim: 4 }
+            data_nasc:     { acao: generalizar, nivel: ano }
+            morada:        { acao: omitir }
+            codigo_postal: { acao: generalizar, nivel: cp4 }
+            concelho:      { acao: manter }
+            distrito:      { acao: manter }
+            saldo:         { acao: manter }
 
       analista:
         modo: registos
@@ -43,11 +77,25 @@ recursos:
           concelho:      { acao: manter }
           distrito:      { acao: manter }
           saldo:         { acao: manter }
+        u_min: 0.3                                                         # normal: U = 0.5
+        restrita:                                                          # U = 0.3
+          modo: registos
+          campos:
+            id:            { acao: pseudonimizar }
+            nome:          { acao: omitir }
+            email:         { acao: omitir }
+            nif:           { acao: omitir }
+            data_nasc:     { acao: generalizar, nivel: ano }
+            morada:        { acao: omitir }
+            codigo_postal: { acao: omitir }
+            concelho:      { acao: omitir }
+            distrito:      { acao: manter }
+            saldo:         { acao: manter }
 
       publico:
         modo: agregado
         k_min: 5
-        agregacoes:
+        agregacoes: &agregacoes_publico
           - nome: clientes_por_distrito
             funcao: contagem
             agrupar_por: distrito
@@ -61,3 +109,7 @@ recursos:
             funcao: media
             campo: saldo
             agrupar_por: distrito
+        restrita:
+          modo: agregado
+          k_min: 10                        # grupos maiores sob risco elevado
+          agregacoes: *agregacoes_publico
