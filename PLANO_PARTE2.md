@@ -30,8 +30,8 @@ Segurança de Redes e Sistemas de Informação – ISCTE
 - [x] Fase 3 – Núcleo do middleware
 - [x] Fase 4 – Componente adaptativo
 - [x] Fase 5 – Testes funcionais e de segurança
-- [ ] Fase 6 – Benchmarks e comparativos
-- [ ] Fase 7 – Validação do protótipo
+- [x] Fase 6 – Benchmarks e comparativos
+- [x] Fase 7 – Validação do protótipo
 - [ ] Fase 8 – Repositório e reprodutibilidade
 - [ ] Fase 9 – Relatório e vídeo
 
