@@ -1,0 +1,31 @@
+{
+  "config": {
+    "profiles": [
+      "administrador",
+      "analista",
+      "publico"
+    ],
+    "records": [
+      10,
+      100,
+      1000,
+      10000
+    ],
+    "concurrency": [
+      1,
+      10,
+      50
+    ],
+    "requests_per_run": 500,
+    "warmup_requests": 50,
+    "repetitions": 10,
+    "seed": 42
+  },
+  "entropia_no_middleware": false,
+  "client": "httpx",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.17",
+  "cpus": 6,
+  "ram_gb": 15.8,
+  "date": "2026-12-05 18:45:15"
+}
