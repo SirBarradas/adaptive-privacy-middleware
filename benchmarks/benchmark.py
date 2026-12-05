@@ -114,6 +114,24 @@ def porta_aberta(porta):
         return sk.connect_ex(("127.0.0.1", porta)) == 0
 
 
+def terminar_arvore(proc):
+    """Termina o processo e os filhos (no Windows, o python.exe do .venv cria um filho)."""
+    try:
+        pai = psutil.Process(proc.pid)
+        processos = pai.children(recursive=True) + [pai]
+    except psutil.NoSuchProcess:
+        return
+    for p in processos:
+        try:
+            p.terminate()
+        except psutil.NoSuchProcess:
+            pass
+    _, vivos = psutil.wait_procs(processos, timeout=15)
+    for p in vivos:
+        p.kill()
+    psutil.wait_procs(vivos, timeout=5)
+
+
 @contextmanager
 def servidor(modulo, porta, env):
     """Arranca `python -m modulo`, espera pela porta e termina no fim."""
@@ -129,8 +147,7 @@ def servidor(modulo, porta, env):
             time.sleep(0.2)
         yield proc
     finally:
-        proc.terminate()
-        proc.wait(timeout=30)
+        terminar_arvore(proc)
 
 
 def write(path, rows):
