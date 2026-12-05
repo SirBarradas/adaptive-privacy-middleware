@@ -1,0 +1,6 @@
+# A partir da raiz: pip install -r benchmarks/requirements-benchmark.txt
+-r ../requirements.txt
+numpy
+scipy
+pandas
+matplotlib
