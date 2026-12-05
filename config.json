@@ -1,0 +1,16 @@
+{
+  "direct_url": "http://127.0.0.1:8001/records?limit={n}",
+  "middleware_url": "http://127.0.0.1:8002/records?limit={n}",
+  "profiles": {
+    "admin":   {"X-Profile": "admin"},
+    "analyst": {"X-Profile": "analyst"},
+    "public":  {"X-Profile": "public"}
+  },
+  "records": [10, 100, 1000],
+  "concurrency": [1, 10, 50],
+  "requests_per_run": 500,
+  "warmup_requests": 50,
+  "repetitions": 10,
+  "records_key": null,
+  "seed": 42
+}

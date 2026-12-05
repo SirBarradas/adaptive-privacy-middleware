@@ -1,30 +1,7 @@
-# Python 3.13
-# Instalar com: pip install -r requirements.txt
-
-# API (backend de teste e middleware)
-fastapi==0.165.0
-uvicorn==0.54.0
-
-# Encaminhamento HTTP (middleware -> backend) e clientes de teste/benchmark
-httpx==0.28.1
-
-# Cliente HTTP usado pelo TestClient do FastAPI/Starlette nos testes
-httpx2==2.16.2
-
-# Autenticação (tokens JWT)
-PyJWT==2.15.1
-
-# Políticas (YAML)
-PyYAML==6.0.4
-
-# Leitura do ficheiro .env (segredos locais)
-python-dotenv==1.2.4
-
-# Dados sintéticos
-Faker==40.63.0
-
-# Testes
-pytest==9.2.0
-
-# Métricas de CPU e memória nos benchmarks
-psutil==7.2.2
+httpx
+psutil
+numpy
+scipy
+pandas
+matplotlib
+uvicorn
