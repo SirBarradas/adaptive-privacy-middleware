@@ -104,14 +104,14 @@ Seguir esta ordem, porque cada componente depende do anterior.
 
 ## Fase 7 – Validação do protótipo *(4 valores)*
 
-- [ ] **22.** Cruzar o protótipo com os requisitos da Parte 1 (secção 2.3), numa checklist de *cumprido / parcial / não cumprido*:
-  - [ ] autorização antes da transformação
-  - [ ] políticas explícitas por perfil
-  - [ ] proteção do fluxo e dos componentes
-  - [ ] verificação funcional e de segurança
-  - [ ] avaliação do impacto
-- [ ] **23.** Rever as ameaças da secção 5.4 (ponto único de falha, *bypass* do backend, gestão de chaves) e registar o que foi testado.
-- [ ] **24.** Discutir as limitações com honestidade: mascaragem e pseudonimização não equivalem a anonimização; as métricas não provam conformidade legal; existe custo de latência; R(t) e U foram simplificadas.
+- [x] **22.** Cruzar o protótipo com os requisitos da Parte 1 (secção 2.3), numa checklist de *cumprido / parcial / não cumprido*:
+  - [x] autorização antes da transformação
+  - [x] políticas explícitas por perfil
+  - [x] proteção do fluxo e dos componentes
+  - [x] verificação funcional e de segurança
+  - [x] avaliação do impacto
+- [x] **23.** Rever as ameaças da secção 5.4 (ponto único de falha, *bypass* do backend, gestão de chaves) e registar o que foi testado.
+- [x] **24.** Discutir as limitações com honestidade: mascaragem e pseudonimização não equivalem a anonimização; as métricas não provam conformidade legal; existe custo de latência; R(t) e U foram simplificadas.
 - [ ] **25.** Pedir a um elemento que não programou o módulo que reproduza tudo a partir do README.
 
 ## Fase 8 – Repositório e reprodutibilidade
