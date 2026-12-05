@@ -93,14 +93,14 @@ Seguir esta ordem, porque cada componente depende do anterior.
 
 ## Fase 6 – Benchmarks e comparativos *(Testes – parte dos 6 valores)*
 
-- [ ] **18.** Escrever os scripts de benchmark (Locust, `wrk`/`hey` ou script próprio com `httpx`/`asyncio`), com aquecimento e várias repetições.
-- [ ] **19.** Comparar **acesso direto vs. através do middleware**, para cada perfil, variando o número de registos e a concorrência.
-- [ ] **20.** Medir:
-  - [ ] latência média, p50 e p95;
-  - [ ] CPU e memória do processo do middleware (`psutil`);
-  - [ ] `S_orig`, `S_trans` e ∆D por perfil;
-  - [ ] H(X) antes e depois.
-- [ ] **21.** Guardar os resultados em CSV, gerar tabelas e gráficos, e interpretar os números (custo do middleware vs. ganho em payload e exposição).
+- [x] **18.** Escrever os scripts de benchmark (Locust, `wrk`/`hey` ou script próprio com `httpx`/`asyncio`), com aquecimento e várias repetições.
+- [x] **19.** Comparar **acesso direto vs. através do middleware**, para cada perfil, variando o número de registos e a concorrência.
+- [x] **20.** Medir:
+  - [x] latência média, p50 e p95;
+  - [x] CPU e memória do processo do middleware (`psutil`);
+  - [x] `S_orig`, `S_trans` e ∆D por perfil;
+  - [x] H(X) antes e depois.
+- [x] **21.** Guardar os resultados em CSV, gerar tabelas e gráficos, e interpretar os números (custo do middleware vs. ganho em payload e exposição).
 
 ## Fase 7 – Validação do protótipo *(4 valores)*
 
