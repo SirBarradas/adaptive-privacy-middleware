@@ -22,3 +22,7 @@ htmlcov/
 # Segredos e configuração local
 .env
 *.key
+
+# Configuração local dos editores (PyCharm, VS Code)
+.idea/
+.vscode/

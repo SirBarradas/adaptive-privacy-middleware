@@ -50,7 +50,7 @@ Duas camadas de proteção:
 
 Medidas adicionais:
 
-- **Fail-closed:** sem `BACKEND_KEY` definida, o backend recusa-se a arrancar.
+- **Fail-closed:** sem `BACKEND_KEY` definida, o backend recusa-se a arrancar. Na Fase 7 passou a recusar também chaves com menos de 32 caracteres (ver [`fase7-validacao.md`](fase7-validacao.md), secção 23).
 - A verificação da chave é feita num *middleware* HTTP, por isso cobre **todos** os caminhos, incluindo os inexistentes (um atacante sem chave nem consegue saber que caminhos existem).
 - Respostas de erro genéricas (`{"erro": "Não autorizado"}`), sem detalhes internos.
 - Documentação automática do FastAPI desativada (`/docs`, `/redoc`, `/openapi.json`).
