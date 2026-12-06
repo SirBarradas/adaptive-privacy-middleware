@@ -1,3 +1,48 @@
 \chapter{Introdução}\label{cap:intro}
-% Objetivos da Parte 2, ligação à Parte 1 e organização do relatório.
-\noindent\textit{Capítulo a preencher.}
+
+\noindent A Parte 1 deste projeto fundamentou um middleware de privacidade para APIs REST. A motivação parte de um problema concreto: os mecanismos de autorização tradicionais decidem se um pedido pode aceder a um recurso, mas não adaptam o conteúdo da resposta. Um consumidor autorizado recebe muitas vezes mais dados pessoais do que precisa para a sua finalidade. A proposta coloca uma camada intermédia entre os clientes e o backend. Essa camada identifica o perfil associado a cada pedido a partir de uma credencial validada e transforma a resposta antes de a entregar, aplicando omissão, mascaragem, pseudonimização, generalização e agregação. A Parte 1 enquadrou esta abordagem no RGPD \cite{rgpd2016} e na Diretiva NIS2 \cite{nis22022}, comparou-a com trabalhos relacionados e formalizou as métricas que permitem avaliá-la: a entropia de Shannon $H(X)$ \cite{shannon1948}, a redução do payload $\Delta D$ e uma decisão adaptativa que depende do risco do contexto $R(t)$ e de uma utilidade mínima $U \ge U_{min}$.
+
+\noindent Este relatório descreve a Parte 2, que concretiza essa proposta num protótipo funcional e o avalia experimentalmente.
+
+\section{Objetivos da Parte 2}
+\noindent O objetivo prático definido na Parte 1 desdobra-se em quatro objetivos:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Implementar o protótipo:} construir, em Python e com a biblioteca FastAPI, um backend de teste com dados sintéticos e o middleware que concretiza a arquitetura proposta na Parte 1. O middleware deve incluir autenticação, encaminhamento, motor de políticas, transformadores, entrega da resposta e métricas, além do componente adaptativo formalizado no Capítulo 4 da Parte 1.
+    \item \textbf{Verificar o comportamento:} confirmar com testes automáticos que cada perfil recebe exatamente a resposta prevista, que pedidos inválidos ou não autorizados são rejeitados sem chegar ao backend e que qualquer falha resulta em recusa e não em exposição de dados.
+    \item \textbf{Medir o impacto:} comparar o acesso direto ao backend com o acesso através do middleware em latência, consumo de CPU e memória, tamanho do payload e entropia dos dados expostos.
+    \item \textbf{Validar e documentar:} cruzar o protótipo com os requisitos e as ameaças identificados na Parte 1, discutir as limitações e garantir que o protótipo pode ser reproduzido a partir da documentação do repositório.
+\end{itemize}
+
+\section{Cenário de teste}
+\noindent Para que as políticas e os resultados tenham um significado concreto, o protótipo usa um cenário fictício: o sistema central de clientes do \textit{Banco Exemplo}. Este sistema, que é o backend, guarda a ficha de cada cliente, com nome, email, NIF, data de nascimento, morada, localização e saldo. Três tipos de consumidores precisam destes dados, mas nenhum precisa de todos:
+\begin{itemize}[leftmargin=*]
+    \item o \textbf{Administrador}, um gestor de conta que atende o cliente e precisa da ficha completa;
+    \item o \textbf{Analista}, de uma equipa de risco ou de marketing, que estuda padrões por região e idade sem precisar de saber quem é quem;
+    \item o \textbf{Público}, um parceiro externo ou uma entidade estatística, que só precisa de totais agregados.
+\end{itemize}
+\noindent O middleware recebe o mesmo pedido, \texttt{GET /clientes}, dos três perfis e devolve três respostas diferentes: a ficha completa, registos pseudonimizados e mascarados, ou apenas contagens e médias por distrito e faixa etária. Todos os dados são sintéticos, gerados pelo backend de teste descrito no Capítulo \ref{cap:backend}. Nenhum dado pessoal real foi usado no projeto.
+
+\section{Visão geral do protótipo}
+\noindent O protótipo tem dois serviços, ambos em Python 3.13 com FastAPI. O backend de teste escuta em \texttt{127.0.0.1:8001} e só responde a pedidos que tragam a chave partilhada com o middleware. O middleware escuta em \texttt{127.0.0.1:8000} e é o único ponto de entrada dos clientes. Para cada pedido, o middleware:
+\begin{enumerate}[leftmargin=*]
+    \item valida o token JWT e lê o perfil apenas do token;
+    \item calcula o risco do contexto e escolhe a variante da política;
+    \item encaminha o pedido ao backend;
+    \item transforma a resposta segundo a política do perfil;
+    \item entrega o resultado e regista as métricas do pedido, sem dados pessoais.
+\end{enumerate}
+\noindent As políticas estão num ficheiro YAML separado do código. Os campos que uma política não prevê são omitidos por defeito, e qualquer erro de configuração, de autenticação ou de transformação resulta em recusa (\textit{fail-closed}).
+
+\noindent O protótipo é acompanhado por 224 testes automáticos, por scripts de benchmark e pelo registo de cada fase do desenvolvimento. Tudo está no repositório do projeto, com instruções de instalação, execução e reprodução.
+
+\section{Organização do relatório}
+\noindent O relatório segue a ordem em que o protótipo foi construído e avaliado:
+\begin{itemize}[leftmargin=*]
+    \item o Capítulo \ref{cap:backend} descreve o backend de teste: o recurso de clientes, a geração dos dados sintéticos e a restrição do acesso ao middleware;
+    \item o Capítulo \ref{cap:middleware} apresenta o núcleo do middleware: autenticação, encaminhamento, motor de políticas, transformadores, entrega da resposta e métricas;
+    \item o Capítulo \ref{cap:adaptativo} descreve o componente adaptativo, com o cálculo de $H(X)$, de $R(t)$ e de $U$;
+    \item o Capítulo \ref{cap:testes} apresenta os testes funcionais e de segurança;
+    \item o Capítulo \ref{cap:benchmarks} apresenta os benchmarks e os resultados;
+    \item o Capítulo \ref{cap:validacao} cruza o protótipo com os requisitos e as ameaças da Parte 1, discute as limitações e relata a reprodução a partir do README;
+    \item o Capítulo \ref{cap:conclusoes} resume as conclusões e o trabalho futuro.
+\end{itemize}
