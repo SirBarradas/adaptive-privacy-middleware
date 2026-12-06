@@ -1,6 +1,6 @@
 \chapter{Testes Funcionais e de Segurança}\label{cap:testes}
 
-\noindent A Parte 1 definiu, entre os requisitos do protótipo, uma verificação funcional e de segurança: os testes devem confirmar que cada perfil recebe apenas a resposta prevista, que pedidos inválidos ou não autorizados são rejeitados e que as transformações não alteram indevidamente os dados necessários à finalidade do serviço. Este capítulo descreve como esse requisito foi concretizado com testes automáticos em \texttt{pytest}. Aos testes unitários e de integração de cada componente, escritos com o backend e o núcleo do middleware, juntaram-se testes ponta a ponta do contrato de cada perfil, cenários de ataque e os testes do componente adaptativo. No total, o protótipo tem 220 testes, todos a passar, tanto com a adaptação ao risco desligada como ligada (\texttt{RISCO\_ATIVO=1}).
+\noindent A Parte 1 definiu, entre os requisitos do protótipo, uma verificação funcional e de segurança: os testes devem confirmar que cada perfil recebe apenas a resposta prevista, que pedidos inválidos ou não autorizados são rejeitados e que as transformações não alteram indevidamente os dados necessários à finalidade do serviço. Este capítulo descreve como esse requisito foi concretizado com testes automáticos em \texttt{pytest}. Aos testes unitários e de integração de cada componente, escritos com o backend e o núcleo do middleware, juntaram-se testes ponta a ponta do contrato de cada perfil, cenários de ataque e os testes do componente adaptativo. No total, o protótipo tem 224 testes, todos a passar, tanto com a adaptação ao risco desligada como ligada (\texttt{RISCO\_ATIVO=1}).
 
 \section{Estratégia de teste}
 \noindent Os testes organizam-se em três níveis. Os testes unitários exercitam funções isoladas, como um transformador, o cálculo da entropia ou um fator de risco. Os testes de integração exercitam o middleware com o backend real. Os testes ponta a ponta reproduzem pedidos completos de cada perfil e cenários de ataque, e verificam o que chega efetivamente ao cliente.
@@ -68,6 +68,8 @@ O backend não é acessível diretamente & Um JWT válido de administrador sem c
     \item \textbf{Segredos conhecidos.} O modelo de configuração publicado no repositório tinha valores concretos para as três chaves. Quem o copiasse sem os substituir ficaria com chaves conhecidas, que permitiriam emitir tokens de administrador, aceder diretamente ao backend e reverter os pseudónimos. Os valores foram substituídos por marcadores, e o middleware passou a recusar arrancar com segredos de menos de 32 caracteres (\path{test_segredos.py}, 9 testes).
 \end{itemize}
 
+\noindent A reprodução do protótipo a partir do README, descrita no Capítulo \ref{cap:validacao}, mostrou que a última correção estava incompleta. Só o middleware verificava o tamanho das chaves. O backend arrancava com o marcador \texttt{<gerar>} como \texttt{BACKEND\_KEY}, e quem o enviasse no cabeçalho \texttt{X-Backend-Key} lia os dados sem filtro. O middleware aceitava também o marcador como \texttt{PSEUDONIM\_KEY}. Com uma chave conhecida e identificadores sequenciais, os pseudónimos do analista revertem-se calculando o HMAC de 1 a $n$. O backend passou a exigir chaves com pelo menos 32 caracteres. A \texttt{PSEUDONIM\_KEY} continua opcional, porque sem ela o analista recebe 403, mas, se estiver definida, segue a mesma regra. Foram acrescentados 4 testes a \path{test_segredos.py}.
+
 \section{Resumo dos resultados}
 \noindent A Tabela \ref{tab:resumo-testes} resume os testes por componente. Todos passam, tanto com \texttt{RISCO\_ATIVO} desligado como ligado. Os sete testes dos scripts de benchmark verificam o gerador de carga e a análise estatística usados no Capítulo \ref{cap:benchmarks}, e são ignorados se as dependências desses scripts não estiverem instaladas.
 
@@ -84,10 +86,10 @@ O backend não é acessível diretamente & Um JWT válido de administrador sem c
 \texttt{test\_auth.py}, \texttt{test\_encaminhamento.py}, \texttt{test\_politicas.py}, \texttt{test\_transformadores.py}, \texttt{test\_resposta.py}, \texttt{test\_metricas.py} & Núcleo do middleware & 65 \\
 \texttt{test\_entropia.py}, \texttt{test\_risco.py}, \texttt{test\_utilidade.py} & Componente adaptativo & 79 \\
 \texttt{test\_perfis.py}, \texttt{test\_seguranca.py} & Contrato dos perfis e segurança & 21 \\
-\texttt{test\_publico\_individual.py}, \texttt{test\_metricas\_sem\_id.py}, \texttt{test\_segredos.py} & Correções da validação & 26 \\
+\texttt{test\_publico\_individual.py}, \texttt{test\_metricas\_sem\_id.py}, \texttt{test\_segredos.py} & Correções da validação & 30 \\
 \texttt{test\_benchmarks.py} & Scripts de benchmark & 7 \\
 \midrule
-\textbf{Total} & & \textbf{220} \\
+\textbf{Total} & & \textbf{224} \\
 \bottomrule
 \end{tabular}
 \end{table}

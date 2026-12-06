@@ -12,7 +12,6 @@ Deixar o repositório num estado em que quem não escreveu o código consegue in
 |---|---|
 | [`README.md`](../README.md) | Reescrito: cenário, arquitetura (diagrama), estado por fase, estrutura, instalação, configuração (13 variáveis), execução com demonstração dos três perfis e dos casos recusados, demonstração de R(t), testes, benchmarks com resultados, índice da documentação e limitações. Todos os comandos são para o Windows PowerShell |
 | [`.env.example`](../.env.example) | Só marcadores `<gerar>`, sem valores concretos, e instruções para gerar as chaves |
-| [`SECURITY.md`](../SECURITY.md) | Política do projeto em vez do modelo do GitHub: âmbito, como reportar, limitações conhecidas e regras sobre segredos |
 | [`benchmarks/README.md`](../benchmarks/README.md) | Ficheiros, instalação, comandos e opções, condições da medição, `config.json` e ficheiros de resultados |
 | [`docs/README.md`](README.md) | Índice da documentação técnica |
 | [`backend/app.py`](../backend/app.py), [`middleware/app.py`](../middleware/app.py) | Backend e `PSEUDONIM_KEY` passam a exigir chaves com pelo menos 32 caracteres, como já acontecia no middleware com `JWT_SECRET` e `BACKEND_KEY` |
