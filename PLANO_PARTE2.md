@@ -32,7 +32,7 @@ Segurança de Redes e Sistemas de Informação – ISCTE
 - [x] Fase 5 – Testes funcionais e de segurança
 - [x] Fase 6 – Benchmarks e comparativos
 - [x] Fase 7 – Validação do protótipo
-- [ ] Fase 8 – Repositório e reprodutibilidade
+- [x] Fase 8 – Repositório e reprodutibilidade
 - [ ] Fase 9 – Relatório e vídeo
 
 ---
@@ -112,11 +112,11 @@ Seguir esta ordem, porque cada componente depende do anterior.
   - [x] avaliação do impacto
 - [x] **23.** Rever as ameaças da secção 5.4 (ponto único de falha, *bypass* do backend, gestão de chaves) e registar o que foi testado.
 - [x] **24.** Discutir as limitações com honestidade: mascaragem e pseudonimização não equivalem a anonimização; as métricas não provam conformidade legal; existe custo de latência; R(t) e U foram simplificadas.
-- [ ] **25.** Pedir a um elemento que não programou o módulo que reproduza tudo a partir do README.
+- [x] **25.** Pedir a um elemento que não programou o módulo que reproduza tudo a partir do README.
 
 ## Fase 8 – Repositório e reprodutibilidade
 
-- [ ] **26.** Finalizar o README (arquitetura, instalação, execução, testes, benchmarks), o `requirements.txt` ou `docker-compose`, e incluir resultados e documentação das políticas.
+- [x] **26.** Finalizar o README (arquitetura, instalação, execução, testes, benchmarks), o `requirements.txt` ou `docker-compose`, e incluir resultados e documentação das políticas.
 
 ## Fase 9 – Relatório e vídeo *(2 valores)*
 

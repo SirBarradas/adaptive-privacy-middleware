@@ -17,7 +17,7 @@ python -m backend.app
 
 | Variável | Por defeito | Significado |
 |---|---|---|
-| `BACKEND_KEY` | — (obrigatória) | Chave partilhada com o middleware |
+| `BACKEND_KEY` | — (obrigatória, ≥ 32 caracteres) | Chave partilhada com o middleware |
 | `BACKEND_N_REGISTOS` | `100` | N.º de clientes gerados no arranque (10, 100, 1000, 10000) |
 | `BACKEND_HOST` | `127.0.0.1` | Interface onde escuta |
 | `BACKEND_PORT` | `8001` | Porta |
@@ -110,6 +110,6 @@ Duas camadas:
 1. **Rede:** escuta apenas em `127.0.0.1`, por isso não é acessível a partir de outras máquinas.
 2. **Chave partilhada:** todos os pedidos (incluindo caminhos inexistentes) exigem o cabeçalho `X-Backend-Key` igual a `BACKEND_KEY`, comparado em tempo constante. Sem a chave, a resposta é `401 {"erro": "Não autorizado"}`, sem detalhes internos.
 
-Também não arranca sem `BACKEND_KEY` (*fail-closed*), não expõe `/docs` nem `/openapi.json` e não envia o cabeçalho `server`.
+Também não arranca sem `BACKEND_KEY` ou com uma chave de menos de 32 caracteres, como o marcador `<gerar>` do `.env.example` (*fail-closed*), não expõe `/docs` nem `/openapi.json` e não envia o cabeçalho `server`.
 
 No benchmark "acesso direto vs. middleware" (Fase 6), o cenário direto envia a chave diretamente ao backend, simulando um sistema sem camada de privacidade.
