@@ -1,3 +1,177 @@
 \chapter{Benchmarks e Resultados}\label{cap:benchmarks}
-% Fase 6 (tarefas 18 a 21): ver docs/fase6-benchmarks.md e benchmarks/results/.
-\noindent\textit{Capítulo a preencher.}
+
+\noindent A Parte 1 previa avaliar o impacto do middleware em duas direções opostas: o que custa interpor uma camada entre o cliente e o backend, e o que se ganha em redução de dados e de exposição. Este capítulo descreve a experiência que mediu as duas coisas, comparando o acesso direto ao backend com o acesso através do middleware para os três perfis, quatro volumes de dados e três níveis de concorrência. O resultado central é que o middleware reduz o payload em 22,7\,\% para o analista e em 99,96\,\% para o público, com 10\,000 registos, mas a sua sobrecarga cresce com o volume e torna-se dominante a partir de 1\,000 registos por resposta.
+
+\section{Questões de avaliação}
+\noindent A experiência procurou responder a quatro questões:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{QA1.} Que latência acrescenta o middleware, em média, na mediana (p50) e no percentil 95 (p95)?
+    \item \textbf{QA2.} Como varia essa sobrecarga com o perfil, o número de registos e a concorrência?
+    \item \textbf{QA3.} Que redução de payload ($\Delta D$) e de entropia $H(X)$ obtém cada perfil?
+    \item \textbf{QA4.} Que CPU e memória consome o processo do middleware sob carga?
+\end{itemize}
+
+\section{Ferramenta e procedimento}
+\noindent O plano admitia o Locust, o \texttt{wrk}, o \texttt{hey} ou um script próprio. Optou-se por um script próprio em Python, com \texttt{httpx} e \texttt{asyncio}, porque permite recolher no mesmo procedimento a latência de cada pedido, o consumo do processo do middleware, o tamanho das respostas e a entropia, e reutilizar as funções de medição do próprio middleware. A Tabela \ref{tab:scripts-benchmark} resume os ficheiros.
+
+\begin{table}[htbp]
+\centering
+\caption{Scripts de benchmark}
+\label{tab:scripts-benchmark}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{10.4cm}}
+\toprule
+\textbf{Ficheiro} & \textbf{Função} \\
+\midrule
+\texttt{benchmarks/benchmark.py} & Arranca o backend e o middleware para cada volume, gera a carga, mede latência, CPU, memória, tamanhos e entropia, e grava os CSV \\
+\texttt{benchmarks/analyze.py} & Calcula a sobrecarga emparelhada com intervalos de confiança, gera as tabelas e as figuras \\
+\texttt{benchmarks/config.json} & Perfis, volumes, níveis de concorrência, pedidos e repetições \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Para cada volume, o script arranca o backend e o middleware como processos separados, com o número de registos pedido, e termina-os no fim. Cada execução, isto é, cada combinação de caminho, perfil, volume e concorrência, começa com 50 pedidos de aquecimento, que são descartados, e mede depois 500 pedidos. Em cada repetição, a ordem das condições e a ordem dos dois caminhos são baralhadas com uma semente fixa, para que nenhum caminho beneficie sistematicamente de correr primeiro. A carga é gerada em ciclo fechado: cada cliente virtual só envia um novo pedido depois de receber a resposta anterior. Como sistemas abertos e fechados podem levar a conclusões diferentes sobre o mesmo servidor \cite{schroeder2006}, os resultados deste capítulo valem para o modelo fechado.
+
+\noindent O acesso direto envia ao backend a chave partilhada \texttt{X-Backend-Key}, o que simula um sistema sem camada de privacidade. O acesso mediado envia ao middleware um token JWT de cada perfil, gerado com \texttt{scripts/gerar\_token.py}. A adaptação ao risco (\texttt{RISCO\_ATIVO=0}) e o cálculo de $H(X)$ dentro do middleware (\texttt{METRICAS\_ENTROPIA=0}) ficaram desligados, para medir a política normal de cada perfil sem depender da hora do ensaio. Os sete testes de \texttt{tests/test\_benchmarks.py} verificam o gerador de carga e a análise estatística (Capítulo \ref{cap:testes}).
+
+\section{Desenho experimental e métricas}
+\noindent A Tabela \ref{tab:desenho-experimental} mostra os fatores e os níveis. Ao todo, foram 72 condições, cada uma repetida 10 vezes, o que dá 720 execuções e 360\,000 pedidos medidos.
+
+\begin{table}[htbp]
+\centering
+\caption{Fatores e níveis da experiência}
+\label{tab:desenho-experimental}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{5cm}>{\raggedright\arraybackslash}p{10cm}}
+\toprule
+\textbf{Fator} & \textbf{Níveis} \\
+\midrule
+Caminho & direto (backend), middleware \\
+Perfil & administrador, analista, público \\
+Registos por resposta ($n$) & 10, 100, 1\,000, 10\,000 \\
+Concorrência ($c$) & 1, 10, 50 clientes virtuais \\
+Repetições & 10, com ordem aleatória (semente 42) \\
+Pedidos por execução & 500, após 50 de aquecimento \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent A latência é medida no cliente, desde o envio do pedido até à receção completa do corpo. Para cada execução calculam-se a média, o p50 e o p95 dos pedidos bem-sucedidos. O p95 é relevante porque a média esconde a cauda da distribuição, que é muitas vezes o que os utilizadores sentem \cite{dean2013}. A sobrecarga do middleware é a diferença emparelhada, em cada repetição $r$, entre os dois caminhos na mesma condição:
+\begin{equation}
+\Delta L_r = L_r^{\mathrm{mw}} - L_r^{\mathrm{dir}}
+\label{eq:sobrecarga}
+\end{equation}
+\noindent Reporta-se a média das dez diferenças com um intervalo de confiança de 95\,\% baseado na distribuição t de Student, como recomendado para comparações de desempenho \cite{georges2007}. Se o intervalo inclui zero, não se pode afirmar que haja diferença.
+
+\noindent O CPU é o tempo de CPU do processo do middleware e dos seus filhos a dividir pelo tempo real da execução, pelo que 100\,\% corresponde a um núcleo ocupado. A memória é o RSS do mesmo processo, amostrado a cada 100 ms com \texttt{psutil}. O tamanho das respostas, $S_{orig}$ e $S_{trans}$, e a entropia $H(X)$ usam as funções do próprio middleware, com as definições do Capítulo \ref{cap:adaptativo}; $\Delta D = S_{orig} - S_{trans}$. Como estes valores não dependem da carga, foram medidos uma vez por perfil e volume.
+
+\noindent A medição completa correu a 5 de dezembro de 2026, num portátil com Windows 11, Python 3.13.17, 6 processadores lógicos e 15,8 GB de RAM, com o cliente, o backend e o middleware na mesma máquina. Dos 360\,000 pedidos, 4 falharam: 3 no analista com $n = 10\,000$ e $c = 10$, e 1 no público com $n = 1\,000$ e $c = 50$. A causa não ficou registada. Os resultados completos estão em \path{benchmarks/results/}.
+
+\section{Redução de payload e de exposição}
+\noindent A Tabela \ref{tab:payload-entropia} responde à QA3 para os dois volumes maiores, e a Figura \ref{fig:payload-entropia} mostra o caso de 10\,000 registos.
+
+\begin{table}[htbp]
+\centering
+\caption{Tamanho da resposta e entropia, antes e depois da transformação}
+\label{tab:payload-entropia}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Perfil} & $\boldsymbol{n}$ & $\boldsymbol{S_{orig}}$ \textbf{(B)} & $\boldsymbol{S_{trans}}$ \textbf{(B)} & \textbf{Redução} & $\boldsymbol{H}$ \textbf{antes} & $\boldsymbol{H}$ \textbf{depois} \\
+\midrule
+Administrador & 1\,000 & 231\,946 & 231\,946 & 0\,\% & 88,56 & 88,56 \\
+Analista & 1\,000 & 231\,946 & 179\,879 & 22,4\,\% & 88,56 & 59,73 \\
+Público & 1\,000 & 231\,946 & 856 & 99,6\,\% & 88,56 & 0 \\
+\midrule
+Administrador & 10\,000 & 2\,329\,959 & 2\,329\,959 & 0\,\% & 114,38 & 114,38 \\
+Analista & 10\,000 & 2\,329\,959 & 1\,801\,786 & 22,7\,\% & 114,38 & 69,51 \\
+Público & 10\,000 & 2\,329\,959 & 880 & 99,96\,\% & 114,38 & 0 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.1cm}
+{\footnotesize $H$ em bits, soma das entropias por atributo.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.49\textwidth]{../../benchmarks/results/fig_payload.png}
+\includegraphics[width=0.49\textwidth]{../../benchmarks/results/fig_entropy.png}
+\caption{Tamanho da resposta (à esquerda) e entropia (à direita), antes e depois da transformação, com 10\,000 registos.}
+\label{fig:payload-entropia}
+\end{figure}
+
+\noindent Os três perfis comportam-se de forma distinta. O administrador recebe a resposta completa, por isso não há redução. No analista, a redução fica entre 21,6\,\% e 22,7\,\% em todos os volumes, porque a política atua campo a campo e o peso dos campos omitidos ou encurtados é aproximadamente constante por registo. A entropia desce 39\,\% com 10\,000 registos, menos do que a soma dos campos omitidos faria esperar, porque o identificador pseudonimizado, o NIF mascarado e o saldo continuam praticamente únicos (Capítulo \ref{cap:adaptativo}). No público, a resposta agregada quase não depende do volume, passando de 98 para 880 bytes entre 10 e 10\,000 registos. O seu $H = 0$ resulta da convenção adotada para respostas agregadas e não prova ausência de risco.
+
+\section{Custo em latência}
+\noindent A Tabela \ref{tab:sobrecarga-c1} responde à QA1 no caso mais simples, com um pedido de cada vez. Com $c = 1$, o acesso direto demora entre 3,2 e 10,9 ms, conforme o volume. Todos os intervalos de confiança da sobrecarga média excluem zero.
+
+\begin{table}[htbp]
+\centering
+\caption{Sobrecarga média do middleware com $c = 1$ (ms), com intervalo de confiança de 95\,\%}
+\label{tab:sobrecarga-c1}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Perfil} & $\boldsymbol{n = 10}$ & $\boldsymbol{n = 100}$ & $\boldsymbol{n = 1\,000}$ & $\boldsymbol{n = 10\,000}$ \\
+\midrule
+Administrador & 4,4 [4,2; 4,7] & 6,0 [5,7; 6,4] & 19,9 [18,8; 20,9] & 172,1 [166,8; 177,5] \\
+Analista & 4,9 [4,0; 5,8] & 6,9 [6,4; 7,3] & 27,9 [26,6; 29,3] & 239,6 [236,1; 243,2] \\
+Público & 4,5 [4,1; 4,9] & 5,5 [5,1; 6,0] & 14,0 [13,1; 14,8] & 105,2 [102,6; 107,7] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent A sobrecarga tem uma parte fixa, de cerca de 4 a 5 ms com 10 registos, que corresponde à validação do token, ao salto HTTP adicional e à montagem da resposta. Acima disso, cresce de forma aproximadamente linear com o volume: de 1\,000 para 10\,000 registos multiplica-se por 7,5 a 8,7. Com 10\,000 registos, o p50 com $c = 1$ passa de 9,5--9,8 ms no acesso direto para 113--245 ms através do middleware, e o p95 de 11--16 ms para 130--269 ms.
+
+\noindent A ordem entre perfis é a mesma em todos os volumes. O analista é o mais caro, o que é compatível com as transformações aplicadas a cada campo de cada registo, em particular a pseudonimização HMAC-SHA256. O público é o mais barato, apesar de ser o que mais transforma: a agregação percorre os registos, mas devolve uma resposta minúscula, enquanto o administrador e o analista têm de serializar de novo quase toda a resposta do backend.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../../benchmarks/results/fig_latency.png}
+\caption{Latência p50 (linha contínua) e p95 (tracejado) em função da concorrência, por perfil e volume. Acesso direto a azul, middleware a laranja. As escalas verticais diferem entre painéis.}
+\label{fig:latencia-concorrencia}
+\end{figure}
+
+\section{Concorrência e recursos}
+\noindent A Figura \ref{fig:latencia-concorrencia} e a Tabela \ref{tab:recursos-c10} respondem às QA2 e QA4. Com 10 clientes simultâneos, o processo do middleware já ocupa entre 94\,\% e 99\,\% de um núcleo em todos os volumes: o middleware corre num único processo e está saturado. A partir daí, mais concorrência não aumenta o débito, só alonga as filas. Com 10\,000 registos e $c = 50$, a latência média chega a 8,6 s no administrador, 12,0 s no analista e 5,6 s no público, contra 0,75 a 0,77 s no acesso direto.
+
+\begin{table}[htbp]
+\centering
+\caption{Débito e recursos do middleware com $c = 10$}
+\label{tab:recursos-c10}
+\small
+\begin{tabular}{rrrrr}
+\toprule
+$\boldsymbol{n}$ & \textbf{Direto (ped./s)} & \textbf{Middleware (ped./s)} & \textbf{CPU} & \textbf{RSS máx. (MB)} \\
+\midrule
+10 & 222--230 & 172--176 & 94--96\,\% & 72--73 \\
+100 & 213--223 & 120--143 & 95--97\,\% & 72--75 \\
+1\,000 & 220--225 & 35--63 & 98--99\,\% & 83--93 \\
+10\,000 & 98--103 & 4,0--9,0 & 99\,\% & 187--332 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.1cm}
+{\footnotesize Intervalos entre os três perfis. CPU: 100\,\% corresponde a um núcleo.}
+\end{table}
+
+\noindent A memória fica entre 70 e 80 MB até 100 registos e cresce com o volume, provavelmente porque o middleware mantém em memória, ao mesmo tempo, a resposta do backend e a resposta transformada. O valor máximo, 485 MB, ocorreu no público com 10\,000 registos e $c = 50$.
+
+\noindent Dois resultados exigem cuidado na leitura. Com $n \le 100$ e $c = 50$, a sobrecarga relativa é só de 9\,\% a 13\,\% e o CPU do middleware desce para 42--61\,\%. O acesso direto também piora com a concorrência (o débito cai de cerca de 300 para cerca de 98 pedidos por segundo), o que indica que, nessa zona, o limite está no backend ou no próprio gerador de carga, que corre na mesma máquina. Com $n = 10$ e $c = 10$, a diferença no p95 não é significativa, porque os intervalos de confiança incluem zero.
+
+\section{Custo do middleware versus ganho}
+\noindent O administrador mostra o custo puro da mediação: não ganha nada em payload nem em $H(X)$, mas paga entre 4 e 172 ms por pedido com $c = 1$, porque o middleware valida o token, recebe a resposta completa, interpreta-a e volta a serializá-la. O analista é o perfil mais caro e tem um ganho moderado, cerca de 22\,\% dos bytes e 39\,\% da entropia. O público tem o melhor compromisso: a agregação custa menos do que manter os registos e elimina quase todo o payload.
+
+\noindent Como o cliente e os servidores estavam na mesma máquina, a redução de bytes não se traduziu em ganho de latência. Numa ligação de 100 Mbit/s, cerca de 12,5 MB/s, o $\Delta D$ medido com 10\,000 registos corresponderia a uma poupança de cerca de 186 ms de transmissão no público e de 42 ms no analista. É uma estimativa simples, que ignora a latência da rede, o comportamento do TCP e a compressão, e que não foi medida.
+
+\noindent Em síntese, para respostas até cerca de 100 registos, o custo do middleware, de 4 a 7 ms com um pedido de cada vez, é pequeno face ao ganho de privacidade. Com 1\,000 ou mais registos por resposta, o middleware num só processo torna-se o gargalo do sistema. Paginar as respostas, correr vários processos do middleware ou usar um serializador JSON mais rápido são vias para reduzir este custo, que ficam por testar.
+
+\section{Limitações}
+\begin{itemize}[leftmargin=*]
+    \item O cliente, o backend e o middleware correram na mesma máquina e competiram pelo mesmo processador. Os valores absolutos dependem deste portátil e não se transpõem para outro ambiente.
+    \item Para cada volume, as dez repetições correram sobre os mesmos processos do backend e do middleware, sem reinício entre repetições, pelo que não captam a variação entre arranques.
+    \item Não foram medidos o custo do cálculo de $H(X)$ dentro do middleware nem a variante restrita da política (\texttt{RISCO\_ATIVO=1}).
+    \item A carga foi gerada em ciclo fechado. Com um modelo aberto, em que os pedidos chegam a ritmo fixo, a degradação acima da saturação seria provavelmente maior.
+    \item A entropia é a soma das entropias por atributo: ignora correlações entre atributos e não mede o risco de reidentificação.
+\end{itemize}
