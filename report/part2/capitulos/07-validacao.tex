@@ -1,3 +1,102 @@
 \chapter{Validação do Protótipo}\label{cap:validacao}
-% Fase 7 (tarefas 22 a 25): ver docs/fase7-validacao.md.
-\noindent\textit{Capítulo a preencher.}
+
+\noindent Os capítulos anteriores mostram o que foi construído, testado e medido. Este capítulo confronta o protótipo com o que a Parte 1 lhe exigia: os cinco requisitos da secção 2.3 e as ameaças da secção 5.4. Discute ainda as limitações que condicionam a leitura dos resultados e descreve a reprodução do protótipo por um elemento do grupo que não programou o middleware. Dos cinco requisitos, quatro estão cumpridos e um está parcialmente cumprido. A validação revelou também quatro falhas de segurança, que foram corrigidas e passaram a ter testes.
+
+\section{Cruzamento com os requisitos da Parte 1}
+\noindent Adotou-se um critério deliberadamente exigente: um requisito só foi classificado como cumprido quando havia evidência verificável no repositório, isto é, código e pelo menos um teste automático que o exercita. A existência de um mecanismo sem teste, ou a intenção de o implementar, levou a uma classificação de parcial. A Tabela \ref{tab:requisitos} resume o resultado.
+
+\begin{table}[htbp]
+\centering
+\caption{Requisitos da Parte 1 (secção 2.3) e evidência no protótipo}
+\label{tab:requisitos}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+\textbf{Requisito} & \textbf{Estado} & \textbf{Evidência} & \textbf{O que falta} \\
+\midrule
+Autorização antes da transformação & Cumprido & O JWT é validado antes de qualquer encaminhamento e o perfil vem só do token; pedidos recusados não chegam ao backend; perfis forjados não têm efeito; o público é recusado em \texttt{/clientes/\{id\}} antes do encaminhamento & -- \\
+Políticas explícitas por perfil & Cumprido & Ação por campo, modo e $k_{min}$ em \texttt{politicas.yaml}; omissão por defeito; política inválida impede o arranque; variantes restritas validadas no arranque & Um só recurso; alterar a política obriga a reiniciar \\
+Proteção do fluxo e dos componentes & Parcial & Chave partilhada comparada em tempo constante; escuta em \texttt{127.0.0.1}; erros genéricos; registos sem dados pessoais; segredos com pelo menos 32 caracteres & Sem TLS, sem rotação nem cofre de segredos; isolamento de rede só pelo endereço de escuta \\
+Verificação funcional e de segurança & Cumprido & 224 testes, todos a passar, também com \texttt{RISCO\_ATIVO=1} (Capítulo \ref{cap:testes}) & Sem testes de intrusão, \textit{fuzzing} nem análise estática; testes em memória \\
+Avaliação do impacto & Cumprido & Métricas por pedido em \texttt{/metricas}; benchmarks do Capítulo \ref{cap:benchmarks} com latência, CPU, memória, $\Delta D$ e $H(X)$ & Variante restrita e custo de $H(X)$ não medidos; tudo na mesma máquina \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent O padrão é claro. Os requisitos que dependem da lógica do middleware, como a ordem entre autenticação e transformação ou a omissão por defeito, estão resolvidos e testados. O único requisito a meio é o que depende da infraestrutura. Essa opção foi consciente: a cifra das ligações com TLS ou mTLS foi adiada desde o Capítulo \ref{cap:backend}, porque não altera a lógica que o projeto pretendia demonstrar, mas é indispensável numa instalação real.
+
+\section{Revisão das ameaças}
+\noindent A secção 5.4 da Parte 1 identificou três ameaças próprias desta arquitetura: o middleware como ponto único de falha, o contorno do middleware por acesso direto ao backend (\textit{bypass}) e a gestão das chaves. A Tabela \ref{tab:ameacas} resume o que foi testado e o que continua em aberto.
+
+\begin{table}[htbp]
+\centering
+\caption{Ameaças da Parte 1 (secção 5.4): testes e situação}
+\label{tab:ameacas}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{2.9cm}}
+\toprule
+\textbf{Ameaça} & \textbf{O que foi testado} & \textbf{O que continua em aberto} & \textbf{Situação} \\
+\midrule
+Ponto único de falha & Backend indisponível, chave errada, configuração incompleta, falha a meio de uma lista: o middleware responde 502 ou 403 genéricos e nunca devolve dados originais ou parciais & Um só processo, sem réplicas nem balanceador: se o middleware parar, todo o acesso para & Mitigada na confidencialidade; não na disponibilidade \\
+\textit{Bypass} do backend & Pedidos diretos com JWT de administrador e sem chave, ou com chave vazia, errada ou truncada: todos recusados com 401 & Isolamento de rede real não testado; quem obtiver a \texttt{BACKEND\_KEY} lê os dados sem filtro; tráfego em HTTP simples & Mitigada no âmbito local \\
+Gestão de chaves & Token assinado com outro segredo recusado; arranque recusado sem segredos ou com segredos curtos; analista recebe 403 sem chave de pseudonimização & Sem rotação nem cofre; com HS256, quem tem o segredo emite tokens de administrador; chaves antigas continuam no histórico do Git & Parcialmente mitigada \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent O \textit{bypass} é a ameaça mais bem coberta por testes. O ponto único de falha foi tratado do lado da confidencialidade, porque o middleware falha sempre de forma fechada, mas não do lado da disponibilidade. A gestão de chaves é a área mais frágil. Os identificadores dos clientes são inteiros sequenciais: se a chave de pseudonimização for comprometida, os pseudónimos revertem-se calculando o HMAC de 1 a $n$.
+
+\section{Falhas encontradas e corrigidas}
+\noindent A validação não se limitou a classificar o que existia. Para cada lacuna identificada, escreveu-se primeiro um teste que a demonstrava e só depois a correção (Capítulo \ref{cap:testes}). Foram corrigidas quatro falhas:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Enumeração de clientes pelo público.} Os pedidos do público a \texttt{/clientes/\{id\}} chegavam ao backend e eram recusados depois, com 403 para identificadores existentes e 404 para inexistentes. O público podia assim descobrir que clientes existem. Passaram a ser recusados antes do encaminhamento, com a mesma resposta para qualquer identificador.
+    \item \textbf{Identificador do cliente nas métricas.} O campo \texttt{caminho} registava \texttt{/clientes/7}, o que ligava cada entrada a um cliente. Passou a registar o padrão da rota.
+    \item \textbf{Segredos conhecidos no modelo de configuração.} O \texttt{.env.example} publicado tinha valores concretos para as três chaves. Foram substituídos por marcadores, e o middleware passou a recusar segredos com menos de 32 caracteres.
+    \item \textbf{Backend com chave de marcador.} A reprodução descrita na secção seguinte mostrou que a correção anterior estava incompleta: o backend arrancava com o marcador \texttt{<gerar>} como \texttt{BACKEND\_KEY}, e quem enviasse esse valor lia os dados sem filtro. O mesmo acontecia com a chave de pseudonimização. As duas verificações foram acrescentadas.
+\end{itemize}
+
+\section{Reprodução independente}
+\noindent O plano previa que um elemento que não programou o middleware reproduzisse o protótipo seguindo apenas o README. A reprodução foi feita por João Barradas, que escreveu o backend de teste, a estrutura inicial do repositório e alguns testes, mas não o middleware. Usou uma cópia limpa dos ficheiros versionados, sem \texttt{.env}, sem ambiente virtual e sem caches, num computador com Windows 11 e Python 3.13.14, e executou os comandos do README à letra.
+
+\noindent O plano previa testar o README tal como estava. Uma leitura prévia mostrou, porém, que ele não chegava: a execução do middleware dizia ainda ``a completar na Fase 3'', a geração de tokens só aparecia na documentação técnica e não havia instruções de benchmark. Testá-lo nesse estado apenas confirmaria falhas já conhecidas. Por isso, o README foi reescrito primeiro, na Fase 8, e a reprodução foi feita sobre a nova versão. A Tabela \ref{tab:reproducao} resume o resultado.
+
+\begin{table}[htbp]
+\centering
+\caption{Reprodução do protótipo a partir do README}
+\label{tab:reproducao}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{6.7cm}}
+\toprule
+\textbf{Passo} & \textbf{Resultado} & \textbf{Problema e resolução} \\
+\midrule
+Ambiente virtual e dependências & OK & -- \\
+Arranque com o \texttt{.env.example} por alterar & Middleware recusa; backend \textbf{arrancou} & Falha de segurança: corrigida no código, com 4 testes novos \\
+Gerar as chaves e arrancar os dois serviços & OK & -- \\
+Mesmo pedido com os três perfis & OK & Com 10 registos, o público recebe agregações quase vazias por efeito de $k_{min} = 5$; acrescentada uma nota ao README \\
+Público em \texttt{/clientes/1}, sem token, token adulterado, perfil forjado, backend direto & OK (403, 401, 401, ignorado, 401) & -- \\
+Métricas e demonstração de $R(t)$ & OK & -- \\
+\texttt{pytest} & OK (224 com as dependências de benchmark) & Aviso de depreciação numa dependência indireta, sem efeito nos resultados \\
+Ensaio curto dos benchmarks & OK & Sobrecarga com $c = 1$ de 3,7 a 5,5 ms, coerente com o Capítulo \ref{cap:benchmarks} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Todo o percurso, da instalação ao ensaio curto dos benchmarks, demorou cerca de três minutos. A lição principal é que a reprodução encontrou uma falha de segurança, e não apenas de documentação: ninguém tinha tentado arrancar o backend com o modelo de configuração por alterar. Um passo que só corre bem porque o autor sabe algo que não escreveu é, na prática, um passo não reprodutível.
+
+\noindent A reprodução tem limites. O João conhecia o backend, que escreveu, e usou a mesma máquina onde o projeto foi desenvolvido, embora numa pasta limpa. A medição completa dos benchmarks, que demora várias horas, não foi repetida.
+
+\section{Limitações}
+\noindent O protótipo reduz a exposição de dados pessoais, mas não os anonimiza, não demonstra conformidade legal e acrescenta custo a cada pedido. Estas limitações condicionam a forma como os resultados dos capítulos anteriores devem ser lidos.
+
+\noindent \textbf{Mascaragem e pseudonimização não equivalem a anonimização.} O analista recebe o identificador pseudonimizado, o ano de nascimento, os quatro primeiros dígitos do código postal, o concelho, o distrito, o saldo exato, o domínio do email e os últimos quatro dígitos do NIF. Cada campo, isolado, revela pouco. Combinados, formam um conjunto de quase-identificadores que, num concelho pequeno ou com uma fonte externa, pode bastar para reidentificar uma pessoa \cite{sweeney2002}. O $k_{min}$ só se aplica às agregações do público; os registos do analista não passam por $k$-anonimato nem por outra técnica formal. Como o HMAC é determinístico e a chave não roda, o mesmo cliente pode ainda ser seguido entre pedidos. Nos termos do artigo 4.º, n.º 5, do RGPD, estes dados continuam a ser dados pessoais \cite{rgpd2016}.
+
+\noindent \textbf{As métricas não provam conformidade legal.} $\Delta D$, $H(X)$, $R(t)$ e $U$ descrevem o comportamento técnico do protótipo. Uma redução de 99,96\,\% no payload do público diz que se transmitem menos bytes, não que o tratamento é lícito. A entropia é a soma das entropias por atributo e ignora as correlações entre eles: mede a informação exposta, não o risco de reidentificação. A conformidade exigiria analisar a base de licitude, a finalidade real de cada perfil, os direitos dos titulares, a conservação dos dados e uma avaliação de impacto formal, o que está fora do alcance de um middleware.
+
+\noindent \textbf{Existe custo de latência.} Como mostrou o Capítulo \ref{cap:benchmarks}, a sobrecarga média com um pedido de cada vez vai de 4 a 7 ms até 100 registos e de 105 a 240 ms com 10\,000. Com 10 clientes simultâneos, o middleware, num único processo, já ocupa quase todo um núcleo. O custo é aceitável para respostas pequenas, mas com 1\,000 ou mais registos o middleware torna-se o gargalo.
+
+\noindent \textbf{$R(t)$ e $U$ foram simplificados.} $R(t)$ é uma soma ponderada de três fatores binários, com pesos e limiar fixados pelo grupo, sem calibração com dados reais. A finalidade vem de um cabeçalho declarado pelo cliente e não assinado, a origem é o IP da ligação TCP, o que deixa de funcionar atrás de um proxy reverso, e a decisão tem apenas dois níveis. $U$ é uma propriedade estática da política e não depende do uso real dos dados. Como o risco só pode tornar a política mais restritiva, estas simplificações não aumentam a exposição, mas $R(t)$ e $U$ devem ser lidos como ilustração do mecanismo da Parte 1, não como modelos validados.
+
+\noindent Acrescem duas limitações de âmbito: todos os resultados foram obtidos com dados sintéticos, gerados com Faker, e o protótipo cobre um único recurso.
