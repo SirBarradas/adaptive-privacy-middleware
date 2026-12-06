@@ -123,6 +123,10 @@ def criar_app(
         if pseudonim_key is not None
         else os.environ.get("PSEUDONIM_KEY", "")
     )
+    if chave_pseudonimo:
+        # Opcional (sem ela o analista recebe 403), mas, se existir, não pode ser
+        # fraca: com ids sequenciais, uma chave conhecida reverte os pseudónimos.
+        _exigir_segredo("PSEUDONIM_KEY", chave_pseudonimo)
     transformador = criar_transformador(chave_pseudonimo)
     agregador = criar_agregador()
     coletor = coletor_metricas if coletor_metricas is not None else ColetorMetricas()

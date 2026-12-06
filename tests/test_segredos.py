@@ -1,7 +1,7 @@
 """Gestão de chaves (Fase 7, tarefa 23; ameaças da secção 5.4).
 
-O .env.example não publica segredos concretos e o middleware recusa arrancar
-com segredos ausentes, curtos ou com os marcadores por substituir.
+O .env.example não publica segredos concretos e middleware e backend recusam
+arrancar com segredos ausentes, curtos ou com os marcadores por substituir.
 """
 
 import re
@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.app import criar_app as criar_backend_app
 from middleware.app import TAMANHO_MINIMO_SEGREDO, criar_app as criar_middleware_app
 
 SEGREDO = "segredo-jwt-de-teste-" + "a" * 32
@@ -63,3 +64,35 @@ def test_middleware_aceita_segredos_com_o_tamanho_minimo(argumento):
     minimo = "x" * TAMANHO_MINIMO_SEGREDO
 
     criar_middleware_app(**{**base, argumento: minimo})
+
+
+def test_marcador_da_pseudonim_key_e_recusado_no_arranque():
+    """Com a PSEUDONIM_KEY por substituir, os pseudónimos seriam revertíveis por qualquer um."""
+    marcador = _valores_env_exemplo()["PSEUDONIM_KEY"]
+
+    with pytest.raises(RuntimeError, match="PSEUDONIM_KEY"):
+        criar_middleware_app(
+            jwt_secret=SEGREDO, backend_key=CHAVE_BACKEND, pseudonim_key=marcador
+        )
+
+
+def test_pseudonim_key_curta_e_recusada_mas_ausente_e_permitida():
+    """Ausente: o analista recebe 403 (fail-closed no pedido). Curta: não arranca."""
+    base = {"jwt_secret": SEGREDO, "backend_key": CHAVE_BACKEND}
+
+    criar_middleware_app(**base, pseudonim_key="")
+    with pytest.raises(RuntimeError, match="PSEUDONIM_KEY"):
+        criar_middleware_app(**base, pseudonim_key="x" * (TAMANHO_MINIMO_SEGREDO - 1))
+
+
+def test_backend_recusa_arrancar_com_o_marcador_do_env_example():
+    """Sem esta verificação, X-Backend-Key: <gerar> daria acesso direto ao backend."""
+    with pytest.raises(RuntimeError, match="BACKEND_KEY"):
+        criar_backend_app(n=10, chave=_valores_env_exemplo()["BACKEND_KEY"])
+
+
+def test_backend_recusa_chave_curta_e_aceita_o_tamanho_minimo():
+    with pytest.raises(RuntimeError, match="BACKEND_KEY"):
+        criar_backend_app(n=10, chave="x" * (TAMANHO_MINIMO_SEGREDO - 1))
+
+    criar_backend_app(n=10, chave="x" * TAMANHO_MINIMO_SEGREDO)

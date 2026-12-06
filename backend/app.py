@@ -19,6 +19,8 @@ from backend.dados import gerar_clientes
 
 CABECALHO_CHAVE = "X-Backend-Key"
 N_POR_DEFEITO = 100
+# Mesmo mínimo do middleware: também apanha o marcador "<gerar>" do .env.example.
+TAMANHO_MINIMO_CHAVE = 32
 TIPO_JSON = "application/json; charset=utf-8"
 
 
@@ -36,6 +38,11 @@ def criar_app(n: int | None = None, chave: str | None = None) -> FastAPI:
     if not chave:
         # Fail-closed: sem chave configurada, o backend não arranca.
         raise RuntimeError("BACKEND_KEY não definida (ver .env.example).")
+    if len(chave) < TAMANHO_MINIMO_CHAVE:
+        # Uma chave curta ou por substituir daria acesso direto a quem a conhece.
+        raise RuntimeError(
+            f"BACKEND_KEY com menos de {TAMANHO_MINIMO_CHAVE} caracteres (ver .env.example)."
+        )
     chave_bytes = chave.encode()
 
     # Dados gerados uma vez no arranque; a lista completa é serializada uma só vez,

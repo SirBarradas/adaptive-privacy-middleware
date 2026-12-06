@@ -76,8 +76,8 @@ Detalhes por componente em [`docs/fase3-middleware.md`](docs/fase3-middleware.md
 | 4 · Componente adaptativo (H(X), R(t), U) | ✅ |
 | 5 · Testes funcionais e de segurança | ✅ |
 | 6 · Benchmarks e comparativos | ✅ |
-| 7 · Validação do protótipo (lacunas corrigidas com 26 testes novos) | ✅ (falta a reprodução independente, tarefa 25) |
-| 8 · Repositório e reprodutibilidade | Em curso |
+| 7 · Validação do protótipo (lacunas corrigidas com 30 testes novos) | ✅ |
+| 8 · Repositório e reprodutibilidade | ✅ |
 | 9 · Relatório e vídeo | Por fazer |
 
 Plano detalhado em [`PLANO_PARTE2.md`](PLANO_PARTE2.md).
@@ -89,7 +89,7 @@ Plano detalhado em [`PLANO_PARTE2.md`](PLANO_PARTE2.md).
 | [`backend/`](backend/) | Backend de teste: API `/clientes` com dados sintéticos, só acessível pelo middleware |
 | [`middleware/`](middleware/) | Autenticação, encaminhamento, políticas, transformadores, resposta, métricas, entropia, risco e utilidade |
 | [`policies/`](policies/) | [`politicas.yaml`](policies/politicas.yaml): ações por campo e perfil, variantes restritas, parâmetros de R(t) e U |
-| [`tests/`](tests/) | 220 testes `pytest` (funcionais, de segurança e dos scripts de benchmark) |
+| [`tests/`](tests/) | 224 testes `pytest` (funcionais, de segurança e dos scripts de benchmark) |
 | [`benchmarks/`](benchmarks/) | Scripts de benchmark, configuração e resultados (CSV, tabelas, gráficos) |
 | [`scripts/`](scripts/) | [`gerar_token.py`](scripts/gerar_token.py): emite tokens JWT de teste |
 | [`docs/`](docs/) | Documentação técnica e registo de cada fase (ver [Documentação](#documentação)) |
@@ -98,11 +98,11 @@ Plano detalhado em [`PLANO_PARTE2.md`](PLANO_PARTE2.md).
 
 ## Instalação
 
-Requer **Python 3.13**. A partir da raiz do repositório:
+Requer **Python 3.13**. Todos os comandos deste README são para o **Windows PowerShell** e correm a partir da raiz do repositório:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1        # Linux/macOS: source .venv/bin/activate
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
@@ -128,7 +128,7 @@ Copiar o modelo para `.env` (que nunca vai para o Git):
 copy .env.example .env
 ```
 
-No `.env`, **preencher as três chaves** (`JWT_SECRET`, `PSEUDONIM_KEY`, `BACKEND_KEY`) com um valor aleatório diferente para cada uma. No modelo têm só o marcador `<gerar>`: o middleware recusa arrancar enquanto `JWT_SECRET` ou `BACKEND_KEY` tiverem menos de 32 caracteres. Nunca reutilizar chaves que tenham sido publicadas no Git.
+No `.env`, **preencher as três chaves** (`JWT_SECRET`, `PSEUDONIM_KEY`, `BACKEND_KEY`) com um valor aleatório diferente para cada uma. No modelo têm só o marcador `<gerar>`: backend e middleware recusam arrancar com chaves de menos de 32 caracteres, e a `PSEUDONIM_KEY`, se estiver definida, segue a mesma regra. Nunca reutilizar chaves que tenham sido publicadas no Git.
 
 ```powershell
 python -c "import secrets; print(secrets.token_hex(32))"
@@ -221,6 +221,8 @@ No fim, fechar esse terminal ou correr `Remove-Item Env:POLICIES_PATH, Env:RISCO
 
 ### Notas
 
+Com `BACKEND_N_REGISTOS=10` (o valor do `.env.example`), quase todos os grupos do perfil público ficam abaixo de `k_min = 5` e aparecem vazios (`{}`): é a supressão a funcionar. Com `BACKEND_N_REGISTOS=100` já aparecem vários distritos.
+
 No Windows PowerShell usar `curl.exe` e não `curl`, que é um atalho para `Invoke-WebRequest`. Se os acentos aparecerem mal no ecrã, correr `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
 
 Utilizadores, formato dos tokens e casos inválidos em [`docs/utilizadores-tokens.md`](docs/utilizadores-tokens.md).
@@ -228,7 +230,7 @@ Utilizadores, formato dos tokens e casos inválidos em [`docs/utilizadores-token
 ## Testes
 
 ```powershell
-pytest            # 220 testes (os 7 dos benchmarks são saltados sem as dependências de benchmark)
+pytest            # 224 testes (os 7 dos benchmarks são saltados sem as dependências de benchmark)
 pytest -v         # com o nome de cada teste
 ```
 
@@ -258,6 +260,7 @@ pip install -r benchmarks/requirements-benchmark.txt
 python benchmarks/benchmark.py --rapido     # ensaio curto
 python benchmarks/benchmark.py              # medição completa (demorada)
 python benchmarks/analyze.py                # tabelas e gráficos em benchmarks/results/
+python benchmarks/analyze.py --dir benchmarks/results/rapido   # o mesmo para o ensaio curto
 ```
 
 Configuração em [`benchmarks/config.json`](benchmarks/config.json).
@@ -295,7 +298,8 @@ Até 100 registos o custo é de poucos milissegundos. A partir de 1 000 registos
 | [`docs/fase4-adaptativo.md`](docs/fase4-adaptativo.md) | Fase 4: H(X), R(t) e U |
 | [`docs/fase5-testes.md`](docs/fase5-testes.md) | Fase 5: testes funcionais e de segurança |
 | [`docs/fase6-benchmarks.md`](docs/fase6-benchmarks.md) | Fase 6: benchmarks e interpretação |
-| [`docs/fase7-validacao.md`](docs/fase7-validacao.md) | Fase 7: requisitos, ameaças e limitações |
+| [`docs/fase7-validacao.md`](docs/fase7-validacao.md) | Fase 7: requisitos, ameaças, limitações e reprodução a partir do README |
+| [`docs/fase8-repositorio.md`](docs/fase8-repositorio.md) | Fase 8: fecho do repositório e reprodutibilidade |
 
 Cada registo de fase inclui as decisões tomadas (com a alternativa e o porquê), os testes, os problemas encontrados e as limitações.
 
