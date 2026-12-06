@@ -6,6 +6,7 @@ Executar a partir da raiz do repositório:
 
 import logging
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from contextlib import asynccontextmanager
@@ -41,12 +42,36 @@ from middleware.transformadores import criar_agregador, criar_transformador
 
 VALORES_VERDADEIROS = frozenset({"1", "true", "sim", "yes", "on"})
 
+# Segmentos numéricos do caminho (ids de clientes) que não vão para as métricas.
+_SEGMENTO_ID = re.compile(r"/\d+(?=/|$)")
+
+
+def caminho_para_metricas(caminho: str) -> str:
+    """Substitui ids no caminho por ``{id}``, para as métricas não guardarem
+    identificadores de clientes (ex.: ``/clientes/7`` -> ``/clientes/{id}``)."""
+    return _SEGMENTO_ID.sub("/{id}", caminho)
+
 
 def _env_bool(nome: str, por_defeito: bool) -> bool:
     valor = os.environ.get(nome)
     if valor is None or not valor.strip():
         return por_defeito
     return valor.strip().lower() in VALORES_VERDADEIROS
+
+
+# Tamanho mínimo dos segredos (HS256 e chave partilhada): 32 caracteres, o que
+# um token_hex(16) produz. Também apanha marcadores por substituir ("<gerar>").
+TAMANHO_MINIMO_SEGREDO = 32
+
+
+def _exigir_segredo(nome: str, valor: str) -> None:
+    """Fail-closed: o middleware não arranca sem segredo ou com um segredo fraco."""
+    if not valor:
+        raise RuntimeError(f"{nome} não definida (ver .env.example).")
+    if len(valor) < TAMANHO_MINIMO_SEGREDO:
+        raise RuntimeError(
+            f"{nome} com menos de {TAMANHO_MINIMO_SEGREDO} caracteres (ver .env.example)."
+        )
 
 
 def _relogio_local() -> datetime:
@@ -75,16 +100,12 @@ def criar_app(
     desligado por defeito) e ``METRICAS_ENTROPIA`` (ligado por defeito).
     """
     segredo = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
-    if not segredo:
-        # Fail-closed: sem segredo JWT configurado, o middleware não arranca.
-        raise RuntimeError("JWT_SECRET não definida (ver .env.example).")
+    _exigir_segredo("JWT_SECRET", segredo)
 
     chave_backend = (
         backend_key if backend_key is not None else os.environ.get("BACKEND_KEY", "")
     )
-    if not chave_backend:
-        # Fail-closed: sem chave de acesso ao backend, o middleware não arranca.
-        raise RuntimeError("BACKEND_KEY não definida (ver .env.example).")
+    _exigir_segredo("BACKEND_KEY", chave_backend)
 
     url_backend = (
         backend_url
@@ -155,7 +176,8 @@ def criar_app(
             )
         except ErroAutenticacao:
             coletor.registar(
-                perfil="anonimo", recurso="auth", caminho=request.url.path,
+                perfil="anonimo", recurso="auth",
+                caminho=caminho_para_metricas(request.url.path),
                 status_code=401,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=0, s_trans=0,
@@ -163,7 +185,8 @@ def criar_app(
             return resposta_erro(401)
         except ErroAutorizacao:
             coletor.registar(
-                perfil="anonimo", recurso="auth", caminho=request.url.path,
+                perfil="anonimo", recurso="auth",
+                caminho=caminho_para_metricas(request.url.path),
                 status_code=403,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=0, s_trans=0,
@@ -173,7 +196,9 @@ def criar_app(
         request.state.identidade = identidade
         return preparar_resposta(await call_next(request))
 
-    async def _encaminhar(recurso: str, caminho: str, request: Request):
+    async def _encaminhar(
+        recurso: str, caminho: str, request: Request, individual: bool = False
+    ):
         inicio = time.perf_counter()
         perfil = request.state.identidade.perfil
         s_orig = 0
@@ -198,7 +223,8 @@ def criar_app(
 
         def _registar(status: int) -> None:
             coletor.registar(
-                perfil=perfil, recurso=recurso, caminho=caminho,
+                perfil=perfil, recurso=recurso,
+                caminho=caminho_para_metricas(caminho),
                 status_code=status,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=s_orig, s_trans=s_trans,
@@ -210,6 +236,13 @@ def criar_app(
             politica = motor.obter_politica(recurso, perfil, restrita)
             utilidade = motor.utilidade(recurso, perfil, restrita)
         except ErroPolitica:
+            _registar(403)
+            return resposta_erro(403)
+
+        if individual and politica.modo == "agregado":
+            # Um perfil só com agregados nunca recebe registos individuais: recusa
+            # antes de contactar o backend, o que também evita revelar, pela
+            # diferença entre 403 e 404, que ids existem.
             _registar(403)
             return resposta_erro(403)
 
@@ -250,7 +283,9 @@ def criar_app(
 
     @app.get("/clientes/{cliente_id}")
     async def obter_cliente(cliente_id: int, request: Request):
-        return await _encaminhar("clientes", f"/clientes/{cliente_id}", request)
+        return await _encaminhar(
+            "clientes", f"/clientes/{cliente_id}", request, individual=True
+        )
 
     @app.get("/metricas")
     async def obter_metricas(request: Request):

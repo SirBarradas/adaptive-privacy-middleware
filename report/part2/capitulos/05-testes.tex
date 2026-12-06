@@ -1,0 +1,104 @@
+\chapter{Testes Funcionais e de Segurança}\label{cap:testes}
+
+\noindent A Parte 1 definiu, entre os requisitos do protótipo, uma verificação funcional e de segurança: os testes devem confirmar que cada perfil recebe apenas a resposta prevista, que pedidos inválidos ou não autorizados são rejeitados e que as transformações não alteram indevidamente os dados necessários à finalidade do serviço. Este capítulo descreve como esse requisito foi concretizado com testes automáticos em \texttt{pytest}. Aos testes unitários e de integração de cada componente, escritos com o backend e o núcleo do middleware, juntaram-se testes ponta a ponta do contrato de cada perfil, cenários de ataque e os testes do componente adaptativo. No total, o protótipo tem 220 testes, todos a passar, tanto com a adaptação ao risco desligada como ligada (\texttt{RISCO\_ATIVO=1}).
+
+\section{Estratégia de teste}
+\noindent Os testes organizam-se em três níveis. Os testes unitários exercitam funções isoladas, como um transformador, o cálculo da entropia ou um fator de risco. Os testes de integração exercitam o middleware com o backend real. Os testes ponta a ponta reproduzem pedidos completos de cada perfil e cenários de ataque, e verificam o que chega efetivamente ao cliente.
+
+\noindent Para os testes de integração e ponta a ponta, o backend e o middleware correm na mesma execução do \texttt{pytest}, ligados por \texttt{httpx.ASGITransport}: os pedidos do middleware chegam à aplicação real do backend sem passar pela rede, com os mesmos dados sintéticos que o backend serve. Os casos-limite que o backend não produz, como campos novos, grupos pequenos, dados inválidos a meio de uma lista ou um backend indisponível, usam \texttt{httpx.MockTransport}, que devolve exatamente a resposta que se quer testar. Para provar que um pedido recusado nunca chega ao backend, alguns testes usam um transporte que conta os pedidos recebidos.
+
+\noindent Três decisões tornam os testes determinísticos e exigentes:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Valores exatos.} Os testes do contrato de cada perfil não verificam apenas a presença ou a ausência de campos: comparam cada valor entregue com o resultado de aplicar a transformação ao registo original. Uma máscara com o tamanho errado, por exemplo, faz falhar o teste.
+    \item \textbf{Ambiente isolado.} O ficheiro \texttt{tests/conftest.py} limpa as variáveis \texttt{RISCO\_ATIVO} e \texttt{METRICAS\_ENTROPIA} antes de cada teste. Sem ele, quem tivesse \texttt{RISCO\_ATIVO=1} definido na sua shell veria falhar 9 testes que esperam a política normal.
+    \item \textbf{Relógio injetável.} A função que cria o middleware aceita um relógio, o que permite testar o fator horário de $R(t)$ às 07:00 ou às 20:00 sem depender da hora a que os testes correm.
+\end{itemize}
+
+\section{Contrato de cada perfil}
+\noindent O ficheiro \texttt{tests/test\_perfis.py} verifica, ponta a ponta, que cada perfil recebe exatamente o previsto na política (Capítulo \ref{cap:middleware}). Os dados de referência são gerados com a mesma função e a mesma semente que o backend usa, o que permite comparar a resposta registo a registo:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Administrador:} a resposta é igual aos dados do backend.
+    \item \textbf{Analista:} cada registo tem exatamente os oito campos previstos, e cada valor é igual ao resultado de pseudonimizar, mascarar ou generalizar o valor original, tanto na lista como num registo individual.
+    \item \textbf{Público:} a resposta tem exatamente as três agregações previstas, iguais às calculadas diretamente sobre os registos originais, e nenhum nome, email ou NIF aparece no texto da resposta. Um pedido a um registo individual é recusado com 403.
+    \item \textbf{Campos novos:} quando o backend passa a devolver campos que a política não prevê, como \texttt{telefone} e \texttt{iban}, o analista não os recebe, por efeito da omissão por defeito.
+\end{itemize}
+
+\section{Cenários de segurança}
+\noindent O plano do projeto enumerou oito propriedades de segurança a verificar. A Tabela \ref{tab:cenarios-seguranca} mostra como cada uma é coberta. Os testes do ficheiro \texttt{tests/test\_seguranca.py} complementam os testes unitários do núcleo com os mesmos cenários executados através da API completa.
+
+\begin{table}[htbp]
+\centering
+\caption{Propriedades de segurança e testes que as verificam}
+\label{tab:cenarios-seguranca}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}p{10.2cm}}
+\toprule
+\textbf{Propriedade} & \textbf{Verificação} \\
+\midrule
+Cada perfil recebe exatamente o previsto & Contrato registo a registo dos três perfis (\texttt{test\_perfis.py}) \\
+Token ausente, inválido, expirado ou adulterado é rejeitado & 23 testes unitários de autenticação; token de administrador assinado com outro segredo é recusado com 401 \\
+Perfil forjado no pedido não tem efeito & \texttt{?perfil=administrador} e cabeçalho \texttt{X-Perfil} enviados pelo público e pelo analista: as respostas continuam iguais às do perfil do token \\
+Campos novos do backend não são expostos & \texttt{telefone} e \texttt{iban} acrescentados à resposta do backend não chegam ao analista nem ao administrador \\
+Falha na política resulta em recusa & O segundo de três registos tem uma data inválida: a resposta é 403, sem nenhum dado dos outros dois registos \\
+Agregações abaixo de $k$ não são divulgadas & Um distrito com dois clientes não aparece na contagem nem no saldo médio; se todos os grupos forem pequenos, as agregações vêm vazias \\
+Os registos não contêm dados pessoais & Os registos reais dos três perfis e dos erros 401, 403 e 404 são capturados; cada um só pode ter chaves de uma lista de metadados permitidos, e nenhum nome, email, NIF, morada ou token pode aparecer \\
+O backend não é acessível diretamente & Um JWT válido de administrador sem chave partilhada é recusado com 401, tal como chaves vazias, erradas ou truncadas num carácter; backend e middleware escutam por defeito apenas em \texttt{127.0.0.1} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Testes do componente adaptativo}
+\noindent O componente adaptativo (Capítulo \ref{cap:adaptativo}) tem 79 testes, distribuídos por três ficheiros:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{\texttt{test\_entropia.py} (8 testes):} valores conhecidos, como uma distribuição uniforme sobre quatro valores (2 bits) ou um valor constante (0 bits); valores nulos ignorados; convenções para um registo único e para respostas agregadas; redução da entropia pelas transformações do analista; registo de $H(X)$ nas métricas e possibilidade de desligar o cálculo.
+    \item \textbf{\texttt{test\_risco.py} (48 testes):} cada fator nos seus limites, incluindo endereços IPv4 e IPv6 dentro e fora das redes de confiança, IP inválido ou ausente, as horas 07:00, 08:00, 19:00 e 20:00, e finalidades válidas, desconhecidas, vazias ou em maiúsculas; a decisão estritamente maior do que o limiar; configurações inválidas, que impedem o arranque; a aplicação da variante restrita aos três perfis através da API; a confirmação de que uma finalidade declarada nunca dá mais do que a política normal; e o registo de $R(t)$ e da variante nas métricas, sem o IP de origem.
+    \item \textbf{\texttt{test\_utilidade.py} (23 testes):} cálculo de $U$, validação dos pesos e 16 variantes restritas inválidas, entre as quais variantes que expõem um campo novo, que usam uma ação de peso superior ou de peso igual mas diferente, que ficam abaixo de $U_{min}$ ou que baixam o $k_{min}$ do público. Todas impedem o arranque.
+\end{itemize}
+
+\section{Problemas encontrados e corrigidos}
+\noindent Os testes e a execução real do protótipo revelaram problemas que a leitura do código não tinha mostrado. Cada correção foi acompanhada de um teste que falhava antes da correção e passa depois, para que o problema não volte a aparecer.
+
+\noindent Ao correr o middleware fora dos testes, verificou-se que o registo de acessos do servidor uvicorn guardava o IP do cliente e o caminho de cada pedido. Como o endereço IP é um dado pessoal no RGPD \cite{rgpd2016}, esse registo foi desligado. As métricas próprias do middleware já registavam o necessário sem dados pessoais.
+
+\noindent Durante a validação do protótipo (Capítulo \ref{cap:validacao}), foram escritos testes para as lacunas identificadas, que confirmaram três problemas:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Enumeração de clientes pelo perfil público.} Quando o público pedia um registo individual (\texttt{/clientes/\{id\}}), o pedido chegava ao backend e só era recusado depois. A resposta era 403 quando o cliente existia e 404 quando não existia, o que permitia descobrir que identificadores existem. O middleware passou a recusar estes pedidos antes de contactar o backend, com a mesma resposta para qualquer identificador (\path{test_publico_individual.py}, 8 testes).
+    \item \textbf{Identificadores de clientes nas métricas.} O campo \texttt{caminho} guardava o pedido concreto, como \texttt{/clientes/7}, o que ligava cada entrada do registo a um cliente. Passou a guardar o padrão da rota, \texttt{/clientes/\{id\}} (\path{test_metricas_sem_id.py}, 9 testes). O teste de registos sem dados pessoais da Tabela \ref{tab:cenarios-seguranca} não tinha detetado o problema, porque verificava as chaves dos registos e a presença de nomes, emails ou NIFs, mas não o conteúdo do caminho.
+    \item \textbf{Segredos conhecidos.} O modelo de configuração publicado no repositório tinha valores concretos para as três chaves. Quem o copiasse sem os substituir ficaria com chaves conhecidas, que permitiriam emitir tokens de administrador, aceder diretamente ao backend e reverter os pseudónimos. Os valores foram substituídos por marcadores, e o middleware passou a recusar arrancar com segredos de menos de 32 caracteres (\path{test_segredos.py}, 9 testes).
+\end{itemize}
+
+\section{Resumo dos resultados}
+\noindent A Tabela \ref{tab:resumo-testes} resume os testes por componente. Todos passam, tanto com \texttt{RISCO\_ATIVO} desligado como ligado. Os sete testes dos scripts de benchmark verificam o gerador de carga e a análise estatística usados no Capítulo \ref{cap:benchmarks}, e são ignorados se as dependências desses scripts não estiverem instaladas.
+
+\begin{table}[htbp]
+\centering
+\caption{Testes automáticos por componente}
+\label{tab:resumo-testes}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{8cm}>{\raggedright\arraybackslash}p{4.6cm}r}
+\toprule
+\textbf{Ficheiros} & \textbf{Componente} & \textbf{Testes} \\
+\midrule
+\texttt{test\_backend.py} & Backend de teste & 22 \\
+\texttt{test\_auth.py}, \texttt{test\_encaminhamento.py}, \texttt{test\_politicas.py}, \texttt{test\_transformadores.py}, \texttt{test\_resposta.py}, \texttt{test\_metricas.py} & Núcleo do middleware & 65 \\
+\texttt{test\_entropia.py}, \texttt{test\_risco.py}, \texttt{test\_utilidade.py} & Componente adaptativo & 79 \\
+\texttt{test\_perfis.py}, \texttt{test\_seguranca.py} & Contrato dos perfis e segurança & 21 \\
+\texttt{test\_publico\_individual.py}, \texttt{test\_metricas\_sem\_id.py}, \texttt{test\_segredos.py} & Correções da validação & 26 \\
+\texttt{test\_benchmarks.py} & Scripts de benchmark & 7 \\
+\midrule
+\textbf{Total} & & \textbf{220} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Os testes correm a partir da raiz do repositório com \texttt{pytest}, e a variante com adaptação ao risco com \texttt{RISCO\_ATIVO=1} definido no ambiente.
+
+\section{Limitações}
+\noindent Os testes provam que o protótipo não tem as falhas concretas que foram testadas, não que não tenha nenhuma. Em particular:
+\begin{itemize}[leftmargin=*]
+    \item Os testes correm em memória, sem rede. O isolamento de rede real, com firewall ou contentores, não foi testado: verificou-se apenas que os dois serviços escutam por defeito em \texttt{127.0.0.1}.
+    \item Não foram feitos testes de intrusão externos, \textit{fuzzing}, análise estática de segurança do código nem auditoria das dependências.
+    \item O caso do caminho nas métricas mostra que um teste baseado numa lista de padrões conhecidos só deteta o que essa lista prevê.
+    \item O fator horário foi testado com um relógio injetado, e não com fusos horários diferentes ou mudanças de hora.
+\end{itemize}

@@ -1,0 +1,242 @@
+\chapter{Componente Adaptativo}\label{cap:adaptativo}
+
+\noindent O núcleo do middleware, descrito no Capítulo \ref{cap:middleware}, aplica a cada perfil uma política fixa. O componente adaptativo concretiza a formalização do Capítulo 4 da Parte 1 e acrescenta-lhe três mecanismos: a medição da informação exposta através da Entropia de Shannon $H(X)$, a estimativa do risco do contexto de cada pedido, $R(t)$, e uma medida de utilidade $U$ que impõe um mínimo $U_{min}$ à política aplicada. Quando $R(t)$ ultrapassa um limiar $\theta$, o middleware aplica uma variante mais restritiva da política do perfil, desde que essa variante mantenha $U \ge U_{min}$.
+
+\noindent Todo o componente obedece a um princípio: o risco só pode tornar a política mais restritiva. Nenhuma combinação de fatores do contexto, incluindo os que o próprio cliente controla, leva o middleware a entregar mais do que a política normal do perfil. Esta propriedade não depende do cuidado de quem escreve a configuração. É verificada no arranque, e uma política que a viole impede o middleware de arrancar.
+
+\section{Integração no fluxo do pedido}
+\noindent O componente acrescenta dois passos ao fluxo de processamento definido na Parte 1. Depois da autenticação, e antes de o backend ser contactado, o middleware calcula $R(t)$ e escolhe a variante da política, normal ou restrita. Depois da transformação, calcula $H(X)$ da resposta do backend e da resposta entregue e regista-as nas métricas do pedido, juntamente com $R(t)$, a variante aplicada e $U$. A Tabela \ref{tab:modulos-adaptativo} resume os módulos envolvidos.
+
+\begin{table}[htbp]
+\centering
+\caption{Módulos do componente adaptativo}
+\label{tab:modulos-adaptativo}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{10.1cm}}
+\toprule
+\textbf{Ficheiro} & \textbf{Responsabilidade} \\
+\midrule
+\texttt{middleware/entropia.py} & $H(X)$ por atributo e total de uma resposta \\
+\texttt{middleware/risco.py} & Validação da configuração, fatores do contexto, cálculo de $R(t)$ e decisão $R(t) > \theta$ \\
+\texttt{middleware/utilidade.py} & Pesos por ação, cálculo de $U$ e verificação de $U \ge U_{min}$ \\
+\texttt{middleware/politicas.py} & Variantes restritas e validação, no arranque, de que nunca expõem mais do que a política normal \\
+\texttt{middleware/app.py} & Cálculo de $R(t)$ por pedido, escolha da variante e registo de $H(X)$, $U$ e $R(t)$ \\
+\texttt{middleware/metricas.py} & Campos \texttt{risco}, \texttt{variante}, \texttt{utilidade}, \texttt{h\_orig} e \texttt{h\_trans} \\
+\texttt{policies/politicas.yaml} & Parâmetros de $R(t)$, pesos de $U$ e variantes restritas dos três perfis \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent A adaptação ao risco é ativada pela variável de ambiente \texttt{RISCO\_ATIVO}. No código está desligada por defeito, o que reproduz exatamente o comportamento do núcleo e nunca é menos protetor do que ele. O modelo de configuração (\texttt{.env.example}) liga-a. Se \texttt{RISCO\_ATIVO} estiver ligada e a política não tiver uma secção \texttt{risco}, o middleware recusa-se a arrancar. O cálculo de $H(X)$ pode ser desligado com \texttt{METRICAS\_ENTROPIA=0}, para isolar o seu custo nos benchmarks.
+
+\section{Entropia dos atributos expostos}
+\noindent Para cada atributo $a$ de uma resposta com vários registos, $H(X_a)$ é calculada sobre a distribuição empírica dos valores desse atributo, com a equação da Parte 1:
+\begin{equation}
+H(X_a) = -\sum_{x} P(x)\,\log_2 P(x), \qquad H_{total} = \sum_{a} H(X_a)
+\label{eq:entropia-atributo}
+\end{equation}
+\noindent Os valores nulos são ignorados. A entropia total é a soma das entropias por atributo. Pela subaditividade da entropia, esta soma é um limite superior da entropia conjunta dos atributos, porque ignora as correlações entre eles. Considerou-se usar diretamente a entropia conjunta dos registos, mas, como cada cliente tem um identificador único, esse valor é sempre $\log_2 n$ e não distingue entre transformações. Adotaram-se ainda duas convenções. Um único registo não define uma distribuição, por isso a entropia de \texttt{GET /clientes/\{id\}} não é calculada. Uma resposta agregada não expõe atributos individuais, por isso tem $H = 0$, o que não significa ausência de risco.
+
+\noindent A Tabela \ref{tab:entropia-atributos} e a Figura \ref{fig:entropia-atributos} mostram $H(X_a)$ com 100 clientes sintéticos. Com 100 registos distintos, o máximo de cada atributo é $\log_2 100 \approx 6{,}64$ bits.
+
+\begin{table}[htbp]
+\centering
+\caption{Entropia por atributo (bits), com 100 clientes sintéticos}
+\label{tab:entropia-atributos}
+\small
+\begin{tabular}{l>{\centering\arraybackslash}p{2.2cm}>{\centering\arraybackslash}p{2.9cm}>{\centering\arraybackslash}p{2.2cm}>{\centering\arraybackslash}p{2.2cm}}
+\toprule
+\textbf{Atributo} & \textbf{Backend} & \textbf{Administrador (restrita)} & \textbf{Analista (normal)} & \textbf{Analista (restrita)} \\
+\midrule
+\texttt{id}             & 6,64 & 6,64 & 6,64 & 6,64 \\
+\texttt{nome}           & 6,64 & 6,64 & -- & -- \\
+\texttt{email}          & 6,64 & 5,88 & 5,88 & -- \\
+\texttt{nif}            & 6,64 & 6,64 & 6,64 & -- \\
+\texttt{data\_nasc}     & 6,64 & 5,62 & 5,62 & 5,62 \\
+\texttt{morada}         & 6,64 & -- & -- & -- \\
+\texttt{codigo\_postal} & 6,64 & 6,16 & 6,16 & -- \\
+\texttt{concelho}       & 4,94 & 4,94 & 4,94 & -- \\
+\texttt{distrito}       & 3,66 & 3,66 & 3,66 & 3,66 \\
+\texttt{saldo}          & 6,64 & 6,64 & 6,64 & 6,64 \\
+\midrule
+\textbf{Total}          & \textbf{61,75} & \textbf{52,83} & \textbf{46,19} & \textbf{22,57} \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.1cm}
+{\footnotesize -- campo omitido pela política.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_entropia_atributos.png}
+\caption{Entropia por atributo da resposta do backend e da resposta entregue ao analista, nas variantes normal e restrita (100 clientes sintéticos).}
+\label{fig:entropia-atributos}
+\end{figure}
+
+\noindent Os resultados permitem distinguir o efeito de cada ação. A generalização reduz a entropia: a data de nascimento passa de 6,64 para 5,62 bits quando só se divulga o ano, e o código postal passa para 6,16 bits quando só se divulgam os quatro primeiros dígitos. A omissão elimina o atributo. Já a pseudonimização do \texttt{id} não reduz a entropia, porque cada cliente continua a ter um identificador único e distinguível dos restantes. A transformação quebra a ligação à identidade real, mas não a capacidade de distinguir e seguir cada indivíduo, o que é coerente com o artigo 4.º, n.º 5, do RGPD: dados pseudonimizados continuam a ser dados pessoais \cite{rgpd2016}.
+
+\noindent A medição revelou um resultado menos óbvio. A mascaragem do NIF, que mantém os quatro últimos dígitos, também não reduz a entropia com 100 clientes, porque quatro dígitos admitem 10\,000 combinações e quase todos os clientes continuam a ter um valor único. A máscara impede a leitura do NIF completo, mas não impede que o valor visível funcione como identificador. O mesmo acontece com o saldo exato, que o analista recebe sem transformação e que é único para cada cliente. Estes dois campos são quase-identificadores, e a variante restrita do analista omite o NIF mas mantém o saldo, por ser necessário à finalidade de análise.
+
+\noindent O cálculo de $H(X)$ percorre a resposta completa duas vezes, uma antes e outra depois da transformação, e o seu custo cresce com o número de registos. Medido isoladamente, depois de uma execução de aquecimento, \texttt{entropia\_total} demorou cerca de 1~ms com 100 registos, 12~ms com 1\,000 e 120~ms com 10\,000 (mediana de 15 execuções). Com volumes grandes, este custo é da mesma ordem de grandeza da sobrecarga do próprio middleware, razão pela qual os benchmarks do Capítulo \ref{cap:benchmarks} o desligaram.
+
+\section{Risco do contexto}
+\noindent A função de risco formalizada na Parte 1 foi concretizada como uma soma ponderada de três fatores binários, observáveis em cada pedido:
+\begin{equation}
+R(t) = w_{o}\, f_{o} + w_{h}\, f_{h} + w_{f}\, f_{f}, \qquad f_i \in \{0, 1\}
+\label{eq:risco}
+\end{equation}
+\noindent em que $f_o$, $f_h$ e $f_f$ correspondem à origem, ao horário e à finalidade do pedido (Tabela \ref{tab:fatores-risco}). A variante restrita é aplicada quando $R(t) > \theta$, com $\theta = 0{,}5$. Os pesos e o limiar estão em \texttt{policies/politicas.yaml} e podem ser alterados sem mexer no código.
+
+\begin{table}[htbp]
+\centering
+\caption{Fatores de $R(t)$}
+\label{tab:fatores-risco}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{10.4cm}c}
+\toprule
+\textbf{Fator} & \textbf{$f_i = 1$ quando} & \textbf{Peso} \\
+\midrule
+Origem & O IP de origem não pertence às redes de confiança (\texttt{127.0.0.0/8}, \texttt{::1/128}, \texttt{10.0.0.0/8}, \texttt{192.168.0.0/16}) ou não é um IP válido & 0,4 \\
+Horário & O pedido chega fora do intervalo $[08{:}00, 20{:}00)$, na hora local do servidor & 0,3 \\
+Finalidade & O cabeçalho \texttt{X-Finalidade} está ausente ou não é \texttt{gestao\_clientes}, \texttt{analise\_estatistica} ou \texttt{auditoria} & 0,3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Como os fatores são binários, há apenas oito contextos possíveis, apresentados na Tabela \ref{tab:verdade-risco}. Com estes pesos, um fator isolado nunca chega para restringir a política. Uma origem externa combinada com qualquer outro fator, ou um pedido fora de horas sem finalidade reconhecida, já levam à variante restrita.
+
+\begin{table}[htbp]
+\centering
+\caption{Valores de $R(t)$ e variante aplicada, para $\theta = 0{,}5$}
+\label{tab:verdade-risco}
+\small
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Origem externa} & \textbf{Fora de horas} & \textbf{Sem finalidade válida} & \textbf{$R(t)$} & \textbf{Variante} \\
+\midrule
+-- & -- & -- & 0,0 & normal \\
+-- & -- & sim & 0,3 & normal \\
+-- & sim & -- & 0,3 & normal \\
+sim & -- & -- & 0,4 & normal \\
+-- & sim & sim & 0,6 & restrita \\
+sim & -- & sim & 0,7 & restrita \\
+sim & sim & -- & 0,7 & restrita \\
+sim & sim & sim & 1,0 & restrita \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent A configuração é validada no arranque: o limiar tem de estar em $[0, 1)$, os pesos têm de cobrir exatamente os três fatores, ser não negativos e somar no máximo 1, o que garante $R(t) \in [0, 1]$, as redes de confiança têm de ser endereços CIDR válidos, o horário tem de cumprir $0 \le \textit{início} < \textit{fim} \le 24$ e tem de existir pelo menos uma finalidade. Qualquer violação impede o arranque, segundo o mesmo princípio de falha fechada (\textit{fail-closed}) do resto do middleware.
+
+\noindent Dois cuidados limitam o impacto destes fatores na privacidade e na segurança. O IP de origem é usado apenas em memória, para calcular $R(t)$: as métricas registam o valor de $R(t)$ e a variante aplicada, mas nunca o endereço, que é um dado pessoal. A finalidade, por sua vez, é declarada pelo cliente num cabeçalho não assinado. Por isso, declará-la só pode evitar a variante restrita e nunca dá acesso a mais do que a política normal do perfil. Um cliente que declare uma finalidade falsa obtém, no pior caso, o mesmo que obteria num contexto de risco baixo.
+
+\section{Utilidade e variantes restritas}
+\noindent A utilidade de uma política $\pi$ em modo de registos é a média dos pesos das ações aplicadas aos seus campos $C$:
+\begin{equation}
+U(\pi) = \frac{1}{|C|} \sum_{c \in C} w(a_c)
+\label{eq:utilidade}
+\end{equation}
+\noindent com $w(\textit{manter}) = 1$, $w(\textit{generalizar}) = w(\textit{pseudonimizar}) = 0{,}5$, $w(\textit{mascarar}) = 0{,}25$ e $w(\textit{omitir}) = 0$. Os pesos intermédios são configuráveis no intervalo $[0, 1]$, mas manter vale sempre 1 e omitir vale sempre 0. A Tabela \ref{tab:variantes} apresenta as variantes dos dois perfis em modo de registos e a utilidade de cada uma.
+
+\begin{table}[htbp]
+\centering
+\caption{Políticas normal e restrita dos perfis em modo de registos}
+\label{tab:variantes}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{3cm}>{\raggedright\arraybackslash}p{3cm}>{\raggedright\arraybackslash}p{3cm}}
+\toprule
+& \multicolumn{2}{c}{\textbf{Administrador}} & \multicolumn{2}{c}{\textbf{Analista}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Campo} & \textbf{Normal} & \textbf{Restrita} & \textbf{Normal} & \textbf{Restrita} \\
+\midrule
+\texttt{id}             & manter & manter & pseudonimizar & pseudonimizar \\
+\texttt{nome}           & manter & manter & omitir & omitir \\
+\texttt{email}          & manter & mascarar & mascarar & omitir \\
+\texttt{nif}            & manter & mascarar & mascarar & omitir \\
+\texttt{data\_nasc}     & manter & generalizar (ano) & generalizar (ano) & generalizar (ano) \\
+\texttt{morada}         & manter & omitir & omitir & omitir \\
+\texttt{codigo\_postal} & manter & generalizar (CP4) & generalizar (CP4) & omitir \\
+\texttt{concelho}       & manter & manter & manter & omitir \\
+\texttt{distrito}       & manter & manter & manter & manter \\
+\texttt{saldo}          & manter & manter & manter & manter \\
+\midrule
+$U$                     & 1,00 & 0,65 & 0,50 & 0,30 \\
+$U_{min}$               & \multicolumn{2}{c}{0,60} & \multicolumn{2}{c}{0,30} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent O perfil público usa o modo agregado, para o qual a utilidade não é definida. A sua variante restrita mantém as mesmas três agregações (clientes por distrito, clientes por faixa etária e saldo médio por distrito), mas sobe o tamanho mínimo de grupo de $k_{min} = 5$ para $k_{min} = 10$. Grupos com menos clientes do que $k_{min}$ não são divulgados, uma ideia próxima do $k$-anonimato \cite{sweeney2002}.
+
+\noindent No arranque, cada variante restrita é validada contra quatro regras:
+\begin{enumerate}[leftmargin=*]
+    \item tem de cumprir $U \ge U_{min}$ do perfil;
+    \item campo a campo, tem de ser pelo menos tão restritiva como a política normal: não pode prever campos que a normal não prevê, nem usar uma ação de peso superior, nem trocar uma ação por outra de peso igual (por exemplo, pseudonimizar em vez de generalizar), porque essa troca expõe informação diferente;
+    \item no modo agregado, tem de ter um $k_{min}$ maior ou igual ao da normal e só pode usar agregações que a normal já tem;
+    \item tem de usar o mesmo modo que a política normal.
+\end{enumerate}
+
+\noindent Desta forma, o problema de otimização da Parte 1, $\max \mathcal{P}(\Delta D, H(X))$ sujeito a $U \ge U_{min}$, fica concretizado com dois níveis discretos: em contexto de risco elevado, aplica-se a variante mais restritiva que ainda cumpre o mínimo de utilidade. Optou-se por variantes escritas e revistas por uma pessoa, e validadas automaticamente, em vez de uma otimização contínua campo a campo, porque o resultado é previsível e cada variante pode ser verificada antes de entrar em funcionamento.
+
+\section{Resultados}
+\noindent A Tabela \ref{tab:resultados-adaptativo} compara as duas variantes de cada perfil, com 100 e 1\,000 clientes sintéticos. Os valores foram obtidos aplicando as políticas aos dados do backend com as mesmas funções que o middleware usa, através do script \path{report/part2/scripts/medir_componente_adaptativo.py}. A resposta original tem 23\,108 bytes e 61,75 bits com 100 clientes, e 231\,946 bytes e 88,56 bits com 1\,000.
+
+\begin{table}[htbp]
+\centering
+\caption{Payload e entropia por perfil e variante (a utilidade de cada variante está na Tabela \ref{tab:variantes})}
+\label{tab:resultados-adaptativo}
+\small
+\begin{tabular}{llrrrrrc}
+\toprule
+& & \multicolumn{3}{c}{\textbf{$n = 100$}} & \multicolumn{3}{c}{\textbf{$n = 1\,000$}} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+\textbf{Perfil} & \textbf{Variante} & \textbf{$S_{trans}$ (B)} & \textbf{$\Delta D$} & \textbf{$H$ (bits)} & \textbf{$S_{trans}$ (B)} & \textbf{$\Delta D$} & \textbf{$H$ (bits)} \\
+\midrule
+Administrador & normal   & 23\,108 & 0,0\,\%  & 61,75 & 231\,946 & 0,0\,\%  & 88,56 \\
+              & restrita & 18\,762 & 18,8\,\% & 52,83 & 188\,222 & 18,9\,\% & 69,63 \\
+Analista      & normal   & 18\,001 & 22,1\,\% & 46,19 & 179\,879 & 22,5\,\% & 59,73 \\
+              & restrita & 8\,199  & 64,5\,\% & 22,57 & 81\,854  & 64,7\,\% & 29,77 \\
+Público       & normal   & 351     & 98,5\,\% & 0     & 856      & 99,6\,\% & 0 \\
+              & restrita & 183     & 99,2\,\% & 0     & 856      & 99,6\,\% & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent No analista, a variante restrita quase triplica a redução do payload (de 22,1\,\% para 64,5\,\%) e reduz a entropia exposta para menos de metade (de 46,19 para 22,57 bits), com a utilidade no mínimo admitido para o perfil ($U = 0{,}30$). No administrador, a variante restrita reduz o payload em 18,8\,\% e a entropia de 61,75 para 52,83 bits, mantendo $U = 0{,}65$, acima do mínimo de 0,60. Em ambos os perfis, $\Delta D$ praticamente não varia com o número de registos, porque as políticas atuam campo a campo.
+
+\noindent No perfil público, o efeito da variante restrita depende do tamanho dos grupos. Com 100 clientes, o aumento de $k_{min}$ de 5 para 10 reduz de 8 para 2 os distritos divulgados, tanto na contagem como no saldo médio, e a resposta passa de 351 para 183 bytes. As quatro faixas etárias continuam a ser divulgadas, porque todas têm pelo menos 10 clientes. Com 1\,000 clientes, os 20 distritos têm todos pelo menos 10 clientes e as duas variantes produzem a mesma resposta. O tamanho mínimo de grupo protege sobretudo os conjuntos de dados pequenos, que são precisamente os mais expostos à inferência sobre indivíduos.
+
+\section{Decisões de conceção}
+\noindent A Tabela \ref{tab:decisoes-adaptativo} resume as principais decisões tomadas e as alternativas consideradas.
+
+\begin{table}[htbp]
+\centering
+\caption{Decisões de conceção do componente adaptativo}
+\label{tab:decisoes-adaptativo}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{7.4cm}}
+\toprule
+\textbf{Decisão} & \textbf{Alternativa} & \textbf{Justificação} \\
+\midrule
+Fatores binários com pesos configuráveis & Modelo probabilístico ou aprendido & Simples, explicável e alterável sem mudar o código; não há dados reais para calibrar um modelo \\
+Dois níveis de política & Otimização contínua & Comportamento previsível e verificável no arranque \\
+Validar no arranque que a restrita nunca expõe mais & Confiar em quem escreve a política & Um erro na configuração nunca pode fazer o risco elevado expor mais dados \\
+Adaptação desligada por defeito no código & Sempre ligada & Desligada reproduz o núcleo, que nunca é menos protetor, e permite comparar com e sem adaptação \\
+Relógio injetável & Ler sempre o relógio do sistema & Testes determinísticos do fator horário \\
+$H(X)$ como soma por atributo & Entropia conjunta & A conjunta é sempre $\log_2 n$ com identificadores únicos e não distingue transformações \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limitações}
+\noindent O componente adaptativo ilustra o mecanismo formalizado na Parte 1, mas não constitui um modelo de risco ou de utilidade validado. Importa reconhecer as seguintes limitações:
+\begin{itemize}[leftmargin=*]
+    \item $R(t)$ usa apenas três fatores binários, com pesos e limiar fixados pelo grupo, sem calibração com dados reais. Não considera, por exemplo, a frequência de pedidos ou o histórico do utilizador.
+    \item A finalidade é declarada pelo cliente. Só serve para não endurecer a política, nunca como prova de uma finalidade legítima, o que exigiria um \textit{claim} assinado no token.
+    \item A origem é o IP da ligação TCP. Atrás de um proxy reverso seria necessário confiar no cabeçalho \texttt{X-Forwarded-For}, o que não foi implementado. O horário usa a hora local do servidor.
+    \item $U$ é uma propriedade estática da política: não depende do uso que o destinatário faz dos dados e não é definida para o modo agregado.
+    \item $H(X)$ soma as entropias por atributo e ignora as correlações entre eles. Mede a informação exposta, não o risco de reidentificação. Como se viu na pseudonimização do \texttt{id} e na mascaragem do NIF, uma transformação pode ocultar o valor sem reduzir a capacidade de distinguir indivíduos.
+    \item O custo de $H(X)$ e o desempenho da variante restrita não foram incluídos nos benchmarks do Capítulo \ref{cap:benchmarks}.
+\end{itemize}
