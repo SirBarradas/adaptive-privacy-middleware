@@ -109,7 +109,9 @@ python -m backend.app
 python -m middleware.app
 $t = python scripts/gerar_token.py analista
 curl.exe -H "Authorization: Bearer $t" -H "X-Finalidade: analise_estatistica" http://127.0.0.1:8000/clientes/1
-curl.exe -H "Authorization: Bearer $t" http://127.0.0.1:8000/clientes/1     # sem finalidade: R(t) sobe
+curl.exe -H "Authorization: Bearer $t" http://127.0.0.1:8000/clientes/1     # sem finalidade: R(t) = 0,3
 ```
+
+Sem finalidade, R(t) sobe para 0,3, mas **não** ultrapassa o limiar de 0,5: em `127.0.0.1` e entre as 08h e as 20h a resposta continua a ser a da política normal. A variante restrita só se aplica com dois fatores presentes (por exemplo, sem finalidade e fora de horas: 0,6). Para a demonstrar a qualquer hora, arrancar o middleware com uma cópia da política com `limiar: 0.2` (ver a secção "Demonstração: componente adaptativo R(t)" do [README](../README.md)).
 
 O resultado de cada pedido (`risco`, `variante`, `utilidade`, `h_orig`, `h_trans`) pode ser consultado em `GET /metricas` com um token de administrador.
