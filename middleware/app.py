@@ -49,6 +49,21 @@ def _env_bool(nome: str, por_defeito: bool) -> bool:
     return valor.strip().lower() in VALORES_VERDADEIROS
 
 
+# Tamanho mínimo dos segredos (HS256 e chave partilhada): 32 caracteres, o que
+# um token_hex(16) produz. Também apanha marcadores por substituir ("<gerar>").
+TAMANHO_MINIMO_SEGREDO = 32
+
+
+def _exigir_segredo(nome: str, valor: str) -> None:
+    """Fail-closed: o middleware não arranca sem segredo ou com um segredo fraco."""
+    if not valor:
+        raise RuntimeError(f"{nome} não definida (ver .env.example).")
+    if len(valor) < TAMANHO_MINIMO_SEGREDO:
+        raise RuntimeError(
+            f"{nome} com menos de {TAMANHO_MINIMO_SEGREDO} caracteres (ver .env.example)."
+        )
+
+
 def _relogio_local() -> datetime:
     """Hora local do servidor (usada pelo fator horário de R(t))."""
     return datetime.now().astimezone()
@@ -75,16 +90,12 @@ def criar_app(
     desligado por defeito) e ``METRICAS_ENTROPIA`` (ligado por defeito).
     """
     segredo = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
-    if not segredo:
-        # Fail-closed: sem segredo JWT configurado, o middleware não arranca.
-        raise RuntimeError("JWT_SECRET não definida (ver .env.example).")
+    _exigir_segredo("JWT_SECRET", segredo)
 
     chave_backend = (
         backend_key if backend_key is not None else os.environ.get("BACKEND_KEY", "")
     )
-    if not chave_backend:
-        # Fail-closed: sem chave de acesso ao backend, o middleware não arranca.
-        raise RuntimeError("BACKEND_KEY não definida (ver .env.example).")
+    _exigir_segredo("BACKEND_KEY", chave_backend)
 
     url_backend = (
         backend_url

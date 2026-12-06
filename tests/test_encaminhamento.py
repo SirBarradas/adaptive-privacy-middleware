@@ -103,7 +103,7 @@ def test_backend_indisponivel_devolve_502_sem_detalhes_internos():
 def test_chave_backend_errada_devolve_502_sem_expor_401_interno():
     http, transporte = _cliente_integrado(
         n_registos=10,
-        chave_middleware="chave-errada",
+        chave_middleware="chave-errada-" + "x" * 32,
         chave_backend=CHAVE_BACKEND,
     )
     token = gerar_token("administrador", SEGREDO)
