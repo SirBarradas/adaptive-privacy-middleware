@@ -6,6 +6,7 @@ Executar a partir da raiz do repositório:
 
 import logging
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from contextlib import asynccontextmanager
@@ -40,6 +41,15 @@ from middleware.risco import CABECALHO_FINALIDADE, calcular_risco, risco_elevado
 from middleware.transformadores import criar_agregador, criar_transformador
 
 VALORES_VERDADEIROS = frozenset({"1", "true", "sim", "yes", "on"})
+
+# Segmentos numéricos do caminho (ids de clientes) que não vão para as métricas.
+_SEGMENTO_ID = re.compile(r"/\d+(?=/|$)")
+
+
+def caminho_para_metricas(caminho: str) -> str:
+    """Substitui ids no caminho por ``{id}``, para as métricas não guardarem
+    identificadores de clientes (ex.: ``/clientes/7`` -> ``/clientes/{id}``)."""
+    return _SEGMENTO_ID.sub("/{id}", caminho)
 
 
 def _env_bool(nome: str, por_defeito: bool) -> bool:
@@ -155,7 +165,8 @@ def criar_app(
             )
         except ErroAutenticacao:
             coletor.registar(
-                perfil="anonimo", recurso="auth", caminho=request.url.path,
+                perfil="anonimo", recurso="auth",
+                caminho=caminho_para_metricas(request.url.path),
                 status_code=401,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=0, s_trans=0,
@@ -163,7 +174,8 @@ def criar_app(
             return resposta_erro(401)
         except ErroAutorizacao:
             coletor.registar(
-                perfil="anonimo", recurso="auth", caminho=request.url.path,
+                perfil="anonimo", recurso="auth",
+                caminho=caminho_para_metricas(request.url.path),
                 status_code=403,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=0, s_trans=0,
@@ -198,7 +210,8 @@ def criar_app(
 
         def _registar(status: int) -> None:
             coletor.registar(
-                perfil=perfil, recurso=recurso, caminho=caminho,
+                perfil=perfil, recurso=recurso,
+                caminho=caminho_para_metricas(caminho),
                 status_code=status,
                 latencia_ms=(time.perf_counter() - inicio) * 1000,
                 s_orig=s_orig, s_trans=s_trans,
