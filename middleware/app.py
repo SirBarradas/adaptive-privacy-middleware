@@ -173,7 +173,9 @@ def criar_app(
         request.state.identidade = identidade
         return preparar_resposta(await call_next(request))
 
-    async def _encaminhar(recurso: str, caminho: str, request: Request):
+    async def _encaminhar(
+        recurso: str, caminho: str, request: Request, individual: bool = False
+    ):
         inicio = time.perf_counter()
         perfil = request.state.identidade.perfil
         s_orig = 0
@@ -210,6 +212,13 @@ def criar_app(
             politica = motor.obter_politica(recurso, perfil, restrita)
             utilidade = motor.utilidade(recurso, perfil, restrita)
         except ErroPolitica:
+            _registar(403)
+            return resposta_erro(403)
+
+        if individual and politica.modo == "agregado":
+            # Um perfil só com agregados nunca recebe registos individuais: recusa
+            # antes de contactar o backend, o que também evita revelar, pela
+            # diferença entre 403 e 404, que ids existem.
             _registar(403)
             return resposta_erro(403)
 
@@ -250,7 +259,9 @@ def criar_app(
 
     @app.get("/clientes/{cliente_id}")
     async def obter_cliente(cliente_id: int, request: Request):
-        return await _encaminhar("clientes", f"/clientes/{cliente_id}", request)
+        return await _encaminhar(
+            "clientes", f"/clientes/{cliente_id}", request, individual=True
+        )
 
     @app.get("/metricas")
     async def obter_metricas(request: Request):
