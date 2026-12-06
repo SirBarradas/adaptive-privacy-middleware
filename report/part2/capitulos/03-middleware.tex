@@ -1,3 +1,127 @@
 \chapter{Núcleo do Middleware}\label{cap:middleware}
-% Fase 3 (tarefas 8 a 13): autenticação, encaminhamento, motor de políticas, transformadores, entrega da resposta, registo e métricas.
-\noindent\textit{Capítulo a preencher.}
+
+\noindent O núcleo do middleware constitui a camada de mediação entre os clientes consumidores e o backend descrito no Capítulo \ref{cap:backend}. Todo o acesso aos dados passa por um ponto único desenvolvido em FastAPI, que autentica o utilizador a partir de um token JWT assinado, encaminha o pedido autorizado ao backend, seleciona a política aplicável ao par $(\textit{recurso}, \textit{perfil})$ e aplica as transformações de minimização e privacidade antes de entregar a resposta.
+
+\noindent O desenho do núcleo segue dois princípios estruturantes definidos na Parte 1: \textbf{omissão por defeito}, garantindo que qualquer atributo não declarado explicitamente na política nunca é exposto, e \textbf{falha fechada} (\textit{fail-closed}), assegurando que a ausência ou corrupção de segredos, de políticas ou de transformações resulta na recusa do arranque ou do pedido, nunca na devolução dos dados originais. O Capítulo \ref{cap:adaptativo} acrescenta depois a adaptação dinâmica ao risco sobre esta base fixa.
+
+\section{Arquitetura e fluxo do pedido}
+\noindent Um pedido recebido pelo middleware atravessa cinco etapas sequenciais: (1) validação do token JWT; (2) verificação prévia da política para $(\textit{recurso}, \textit{perfil})$; (3) encaminhamento para o backend com a chave partilhada; (4) filtragem, transformação ou agregação dos dados; e (5) normalização dos cabeçalhos de entrega e registo de métricas sem dados pessoais. A Tabela \ref{tab:modulos-middleware} resume os módulos que compõem o núcleo.
+
+\begin{table}[htbp]
+\centering
+\caption{Módulos do núcleo do middleware}
+\label{tab:modulos-middleware}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.9cm}>{\raggedright\arraybackslash}p{9.1cm}}
+\toprule
+\textbf{Ficheiro} & \textbf{Responsabilidade} \\
+\midrule
+\path{middleware/app.py} & Aplicação FastAPI (\texttt{127.0.0.1:8000}) e coordenação do fluxo de pedidos \\
+\path{middleware/auth.py} & Validação de tokens JWT e extração exclusiva do perfil \\
+\path{middleware/encaminhamento.py} & Comunicação HTTP com o backend usando chave partilhada \\
+\path{middleware/politicas.py} & Carregamento, validação de políticas e filtragem por defeito \\
+\path{middleware/transformadores.py} & Transformações de privacidade e agregação com limiar mínimo \\
+\path{middleware/resposta.py} & Padronização de respostas, cabeçalhos de segurança e erros genéricos \\
+\path{middleware/metricas.py} & Medição de latência e redução de dados e registo sem dados pessoais \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent No arranque, a aplicação impõe um comportamento de falha fechada: exige que as chaves \texttt{JWT\_SECRET} e \texttt{BACKEND\_KEY} estejam definidas e tenham pelo menos 32 caracteres (rejeitando segredos vazios, fracos ou marcadores por substituir), bem como um ficheiro de políticas válido. Para reduzir a superfície de exposição, a documentação automática da API (\texttt{/docs}, \texttt{/redoc} e \texttt{/openapi.json}), o cabeçalho identificador do servidor e o registo automático de acessos do servidor web são desativados. A configuração pode ainda ser injetada em memória durante os testes automáticos, permitindo validar o comportamento completo sem abrir ligações de rede reais.
+
+\section{Autenticação e identificação do perfil}
+\noindent A autenticação é aplicada globalmente a todos os pedidos recebidos pelo middleware. O token é lido exclusivamente a partir do cabeçalho \texttt{Authorization} no formato \textit{Bearer}. Parâmetros enviados no URL (como \path{?perfil=administrador}) ou cabeçalhos arbitrários do cliente são ignorados, impedindo que o consumidor escolha ou simule o próprio perfil.
+
+\noindent A validação do token obedece a regras restritivas:
+\begin{itemize}[leftmargin=*]
+    \item apenas o algoritmo \texttt{HS256} é aceite, rejeitando tokens sem assinatura (\texttt{alg: none}) ou com algoritmos distintos;
+    \item são verificados a assinatura com \texttt{JWT\_SECRET}, o prazo de validade, o emissor, a audiência esperada e a presença de um identificador de utilizador não vazio;
+    \item qualquer falha de formato, assinatura, expiração ou atributos obrigatórios devolve o código \texttt{401} com mensagem genérica, \textbf{sem contactar o backend};
+    \item um token válido cujo perfil esteja ausente ou não pertença aos perfis reconhecidos (\texttt{administrador}, \texttt{analista}, \texttt{publico}) é recusado com o código \texttt{403}, também sem contactar o backend.
+\end{itemize}
+
+\section{Encaminhamento para o backend}
+\noindent Após a autenticação e a validação inicial da política, o pedido autorizado é reencaminhado para o backend configurado em \texttt{BACKEND\_URL} (por defeito \path{http://127.0.0.1:8001}) através de ligações persistentes com limite de tempo de espera. Todos os pedidos internos incluem a chave partilhada no cabeçalho \texttt{X-Backend-Key}.
+
+\noindent O middleware expõe os mesmos recursos de consulta de clientes que o backend (\texttt{GET /clientes} e \texttt{GET /clientes/\{id\}}), acrescentando um ponto de consulta operacional (\texttt{GET /metricas}) reservado à administração. Quando um cliente não existe no backend, o estado \texttt{404} é propagado com uma mensagem genérica. Pelo contrário, falhas de ligação, tempos de espera excedidos, respostas mal formadas ou erros internos do backend (incluindo falhas de autenticação interna) são convertidos num erro \texttt{502} genérico, impedindo que o consumidor conheça endereços, portos ou causas internas.
+
+\section{Motor de políticas}
+\noindent As políticas de privacidade são definidas em formato YAML no ficheiro \path{policies/politicas.yaml} (ou no caminho indicado por \texttt{POLICIES\_PATH}) e validadas integralmente no arranque. A verificação confirma a versão do ficheiro, os recursos e perfis declarados, o modo de operação (\texttt{registos} ou \texttt{agregado}), as ações permitidas por atributo e, no modo agregado, o tamanho mínimo de grupo ($k_{min} \ge 1$) e as regras de agregação. Qualquer erro sintático ou estrutural impede o arranque da aplicação.
+
+\noindent Durante cada pedido, o motor aplica três salvaguardas consecutivas:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Verificação prévia da política:} antes de contactar o backend, confirma-se se existe política para o par $(\textit{recurso}, \textit{perfil})$. Caso contrário, o pedido é imediatamente recusado com \texttt{403}. De igual modo, quando um perfil em modo \texttt{agregado} (como o perfil \texttt{publico}) tenta aceder a um registo individual (\texttt{GET /clientes/\{id\}}), o pedido é bloqueado antes do encaminhamento, evitando revelar pela diferença entre \texttt{403} e \texttt{404} que identificadores existem.
+    \item \textbf{Omissão por defeito:} no modo \texttt{registos}, qualquer atributo devolvido pelo backend que não esteja previsto na política do perfil é automaticamente descartado, evitando fugas acidentais caso o backend passe a incluir novos campos.
+    \item \textbf{Falha fechada na transformação:} se a estrutura dos dados recebidos do backend for inesperada ou se alguma transformação falhar a meio de uma lista de registos, todo o processamento é interrompido e o cliente recebe \texttt{403}, sem nunca receber dados parciais nem a resposta original.
+\end{enumerate}
+
+\section{Transformadores de privacidade}
+\noindent O núcleo disponibiliza seis ações de transformação para concretizar as políticas declaradas por perfil. A Tabela \ref{tab:acoes-transformacao} resume o funcionamento de cada ação e ilustra o resultado produzido sobre os dados de clientes.
+
+\begin{table}[htbp]
+\centering
+\caption{Ações de transformação implementadas no núcleo do middleware}
+\label{tab:acoes-transformacao}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{6.8cm}>{\raggedright\arraybackslash}p{5.4cm}}
+\toprule
+\textbf{Ação} & \textbf{Comportamento} & \textbf{Exemplo de saída} \\
+\midrule
+\texttt{manter} & Preserva o valor original sem alterações & \texttt{"Lisboa"} $\rightarrow$ \texttt{"Lisboa"} \\
+\texttt{omitir} & Remove o atributo do registo devolvido & \texttt{nome}, \texttt{morada} suprimidos \\
+\texttt{mascarar} & Oculta carateres com asteriscos, preservando apenas os extremos ou o domínio configurados & \texttt{j*********@exemplo.pt}; \texttt{*****8905} \\
+\texttt{generalizar} & Reduz a granularidade temporal (ano) ou geográfica (quatro dígitos do código postal) & \texttt{1987-03-14} $\rightarrow$ \texttt{"1987"}; \texttt{1050-123} $\rightarrow$ \texttt{"1050"} \\
+\texttt{pseudonimizar} & Aplica HMAC-SHA256 determinístico (16 carateres hexadecimais) com chave externa & \texttt{1} $\rightarrow$ \texttt{"a91f3c..."} \\
+\texttt{agregar} & Calcula contagens ou médias por grupo e suprime grupos com menos de $k_{min}$ registos & Distritos com $\ge 5$ clientes (\texttt{publico}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Três garantias complementam estas operações. Na mascaragem, valores demasiado curtos para os limites definidos são integralmente ocultados com asteriscos, evitando expor o dado original. Na pseudonimização, a chave criptográfica é lida apenas da variável de ambiente \texttt{PSEUDONIM\_KEY} e nunca consta do ficheiro de políticas; se a chave faltar quando a política exige pseudonimização, o pedido falha fechado com \texttt{403}. Optou-se por HMAC-SHA256 com chave secreta em vez de um resumo criptográfico simples porque identificadores numéricos sequenciais seriam facilmente revertidos por enumeração. Por fim, na agregação, qualquer grupo abaixo do limiar $k_{min}$ ($k_{min}=5$ na política normal do perfil público, inspirado no $k$-anonimato \cite{sweeney2002}) é suprimido silenciosamente, preservando a utilidade dos restantes grupos sem divulgar grupos pequenos.
+
+\section{Entrega da resposta e proteção contra fugas}
+\noindent A camada de entrega controla o formato final de todas as respostas enviadas ao cliente para evitar fugas de informação técnica e problemas de codificação. Todas as saídas JSON declaram explicitamente codificação UTF-8 (\texttt{application/json; charset=utf-8}).
+
+\noindent Em cada resposta são adicionados os cabeçalhos \texttt{Cache-Control: no-store}, que impede o armazenamento em \textit{cache} de dados pessoais ou filtrados, e \texttt{X-Content-Type-Options: nosniff}. Simultaneamente, são removidos cabeçalhos suscetíveis de revelar tecnologia ou infraestrutura interna (\texttt{Server}, \texttt{X-Powered-By}, \texttt{Via} e \texttt{X-Backend-Key}). Como o middleware constrói respostas novas a partir dos dados já transformados, nenhum cabeçalho proveniente do backend é retransmitido ao cliente.
+
+\noindent Todas as situações de erro — pedidos mal formados, rotas inexistentes, métodos não permitidos ou falhas internas inesperadas — são interceptadas e devolvidas num formato JSON uniforme com mensagens genéricas, substituindo as mensagens padrão da \textit{framework} para não expor esquemas internos de validação nem registos de erro (\textit{stack traces}).
+
+\section{Registo estruturado e métricas}
+\noindent Para avaliar o impacto do middleware, cada pedido processado — incluindo erros de autenticação, autorização, inexistência ou indisponibilidade — é medido e registado. O sistema contabiliza a latência em milissegundos, o tamanho em bytes da resposta JSON compacta do backend ($S_{\text{orig}}$), o tamanho da resposta entregue ao cliente ($S_{\text{trans}}$) e a redução percentual de dados:
+\begin{equation}
+\Delta D = \begin{cases}
+\dfrac{S_{\text{orig}} - S_{\text{trans}}}{S_{\text{orig}}} \times 100, & \text{se } S_{\text{orig}} > 0 \\
+0, & \text{se } S_{\text{orig}} = 0
+\end{cases}
+\label{eq:delta-d}
+\end{equation}
+
+\noindent Os registos são emitidos em JSON estruturado no \textit{log} da aplicação e mantidos também num \textit{buffer} circular em memória com capacidade para 1\,000 entradas. O \textit{endpoint} \texttt{GET /metricas} expõe o resumo agregado por perfil e o histórico recente, estando restrito exclusivamente ao perfil \texttt{administrador}; os restantes perfis recebem \texttt{403}.
+
+\noindent Os registos operacionais não guardam o conteúdo das respostas, tokens, chaves, endereços IP nem atributos pessoais como nome, \textit{email}, NIF ou morada. Nos pedidos individuais, o caminho registado normaliza o identificador numérico do cliente para \texttt{/clientes/\{id\}}, evitando expor identificadores nos registos de auditoria. Combinado com a desativação do registo de acessos do servidor web, assegura-se que nem os \textit{logs} de transporte nem as métricas contêm dados pessoais.
+
+\section{Síntese das decisões}
+\noindent A Tabela \ref{tab:decisoes-middleware} sintetiza as principais decisões de conceção tomadas no núcleo do middleware e as alternativas consideradas.
+
+\begin{table}[htbp]
+\centering
+\caption{Decisões de conceção do núcleo do middleware}
+\label{tab:decisoes-middleware}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}p{7.4cm}}
+\toprule
+\textbf{Decisão} & \textbf{Alternativa} & \textbf{Justificação} \\
+\midrule
+Validação estrita do YAML e segredos $\ge 32$ carateres no arranque & Validar apenas no primeiro pedido & Garante comportamento \textit{fail-closed} imediato perante configuração inválida ou segredos fracos \\
+Verificar política e modo agregado antes de chamar o backend & Chamar o backend primeiro e filtrar depois & Poupa tráfego e impede que a diferença entre 403 e 404 revele identificadores ao perfil público \\
+Omitir por defeito campos não previstos no YAML & Manter campos novos por omissão & Assegura minimização de dados mesmo se o backend passar a devolver novos atributos \\
+\texttt{PSEUDONIM\_KEY} apenas em variável de ambiente & Guardar a chave em \path{policies/politicas.yaml} & Separa segredos criptográficos da configuração declarativa das políticas \\
+HMAC-SHA256 truncado a 16 carateres hexadecimais & \textit{Hash} simples sem chave (SHA-256) & Sem chave secreta, identificadores numéricos pequenos seriam triviais de reverter por força bruta \\
+Suprimir grupos $< k_{min}$ silenciosamente & Devolver marcador \texttt{"< 5"} ou erro global & Evita divulgação de grupos pequenos mantendo a utilidade estatística dos restantes \\
+Uniformizar erros e remover cabeçalhos internos & Propagar respostas padrão da \textit{framework}/backend & Impede fugas de tecnologia, esquemas de validação e endereços internos \\
+\textit{Buffer} circular de 1\,000 registos e caminhos normalizados & Guardar \textit{payloads} ou histórico ilimitado & Limita o consumo de memória e garante ausência de dados pessoais nos registos \\
+\bottomrule
+\end{tabular}
+\end{table}
