@@ -1,3 +1,196 @@
 \chapter{Backend de Teste}\label{cap:backend}
-% Fase 2 (tarefas 6 e 7): API REST, dados sintéticos e acesso restrito ao middleware.
-\noindent\textit{Capítulo a preencher.}
+
+\noindent O middleware precisa de um sistema para proteger. O backend de teste desempenha esse papel: é uma API REST simples que representa o sistema central de clientes do Banco Exemplo e devolve sempre os dados completos, sem qualquer noção de perfil. Toda a adaptação da resposta fica a cargo do middleware, tal como na arquitetura da Parte 1, em que o backend não precisa de ser alterado. O backend tem três requisitos:
+\begin{itemize}[leftmargin=*]
+    \item servir dados plausíveis, mas sintéticos;
+    \item ser reprodutível, para que testes e benchmarks deem sempre os mesmos resultados;
+    \item aceitar apenas pedidos do middleware, para que a camada de privacidade não possa ser contornada.
+\end{itemize}
+\noindent A Tabela \ref{tab:modulos-backend} resume os ficheiros envolvidos.
+
+\begin{table}[htbp]
+\centering
+\caption{Ficheiros do backend de teste}
+\label{tab:modulos-backend}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{10.1cm}}
+\toprule
+\textbf{Ficheiro} & \textbf{Responsabilidade} \\
+\midrule
+\texttt{backend/dados.py} & Geração dos clientes sintéticos, com semente fixa \\
+\texttt{backend/app.py} & API REST, verificação da chave partilhada e arranque do servidor \\
+\texttt{tests/test\_backend.py} & Testes do esquema, das regras dos dados, da API e do controlo de acesso \\
+\texttt{docs/recurso-clientes.md} & Cenário, esquema do recurso e transformação esperada por perfil \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{O recurso de clientes}
+\noindent O recurso parte do registo de cliente usado como exemplo na Tabela 5.1 da Parte 1. Esse registo tinha apenas o distrito como localização. Optámos por alargá-lo com a morada, o código postal e o concelho, porque a ficha de um cliente real guarda a morada completa. Este alargamento torna também visível a generalização hierárquica da localização:
+\begin{center}
+\small
+morada $\rightarrow$ código postal $\rightarrow$ CP4 e concelho $\rightarrow$ distrito
+\end{center}
+\noindent O primeiro nível identifica a pessoa, os intermédios são quase-identificadores e o último é suficientemente grosseiro para agregar. Com esta hierarquia, as políticas podem mostrar níveis diferentes de proteção sobre o mesmo atributo. Isso torna mais visível a descida de $H(X)$, o efeito do tamanho mínimo de grupo e a redução $\Delta D$.
+
+\noindent A Tabela \ref{tab:campos-clientes} descreve os dez campos e a classe de sensibilidade atribuída a cada um. É esta classificação que orienta a política de cada perfil, descrita no Capítulo \ref{cap:middleware}.
+
+\begin{table}[htbp]
+\centering
+\caption{Campos do recurso \texttt{clientes}}
+\label{tab:campos-clientes}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{8.2cm}>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+\textbf{Campo} & \textbf{Formato e regras} & \textbf{Sensibilidade} \\
+\midrule
+\texttt{id} & Inteiro sequencial, a partir de 1 & Identificador direto \\
+\texttt{nome} & Nome próprio e apelido & Identificador direto \\
+\texttt{email} & Derivado do nome, no domínio fictício \texttt{exemplo.pt}, sem repetições & Identificador direto \\
+\texttt{nif} & 9 dígitos, começa por 1 ou 2, com dígito de controlo válido & Identificador direto \\
+\texttt{data\_nasc} & Data ISO; idade entre 18 e 90 anos & Quase-identificador \\
+\texttt{morada} & Rua e número & Identificador direto \\
+\texttt{codigo\_postal} & \texttt{NNNN-NNN}, coerente com o concelho & Quase-identificador \\
+\texttt{concelho} & Um de 49 concelhos, coerente com o distrito & Quase-identificador \\
+\texttt{distrito} & Um dos 18 distritos do continente ou uma das 2 regiões autónomas & Quase-identificador \\
+\texttt{saldo} & Decimal com 2 casas, $\ge 0$ & Atributo confidencial \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent O backend expõe dois pedidos: \texttt{GET /clientes}, que devolve a lista completa, e \texttt{GET /clientes/\{id\}}, que devolve um cliente ou 404. A lista não tem paginação, de propósito. A resposta completa é o $S_{orig}$ com que o middleware compara o $S_{trans}$ de cada perfil.
+
+\section{Geração dos dados sintéticos}
+\noindent Os dados são gerados no arranque pelo módulo \texttt{backend/dados.py}, com a biblioteca Faker na localização \texttt{pt\_PT} e com a semente fixa 42. A geração segue regras que tornam os dados plausíveis para o cenário português:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{NIF válido.} Os oito primeiros dígitos são aleatórios, começando por 1 ou 2 como os de pessoas singulares, e o nono é o dígito de controlo calculado pelo algoritmo módulo 11. Um NIF com o formato errado seria detetado por qualquer validação e tornaria a mascaragem pouco realista.
+    \item \textbf{Email único.} É derivado do nome, sem acentos, no domínio fictício \texttt{exemplo.pt}. Quando dois clientes têm o mesmo nome, o segundo recebe um sufixo numérico.
+    \item \textbf{Idade estável.} A data de nascimento corresponde a uma idade entre 18 e 90 anos, calculada a partir de uma data de referência fixa (1 de janeiro de 2026). Assim, os dados não mudam com o dia em que são gerados.
+    \item \textbf{Localização coerente.} Cada distrito tem entre 2 e 4 concelhos, e cada concelho tem um código postal base. O concelho e o código postal correspondem sempre ao distrito. Os distritos são sorteados com pesos aproximados à população, o que dá mais clientes a Lisboa e ao Porto e menos a Portalegre.
+    \item \textbf{Saldo realista.} O saldo segue uma distribuição log-normal: muitos saldos baixos e poucos altos, com mediana de cerca de 1\,100~€.
+\end{itemize}
+
+\noindent O número de clientes é definido pela variável de ambiente \texttt{BACKEND\_N\_REGISTOS} no arranque, e não por um parâmetro do pedido. Nenhum cliente consegue, por isso, alterar os dados que o backend serve. Os volumes usados nos testes e nos benchmarks são 10, 100, 1\,000 e 10\,000. Como a geração é sequencial e usa sempre a mesma semente, os primeiros $k$ clientes são iguais para qualquer volume $n \ge k$. Isto permite que os testes comparem as respostas do middleware, registo a registo, com os dados gerados pela mesma função.
+
+\noindent Com poucos registos, muitos distritos ficam com poucos clientes. Este efeito é intencional, porque permite testar a supressão das agregações abaixo do tamanho mínimo de grupo. A Tabela \ref{tab:volumes-backend} mostra o tamanho da resposta completa para cada volume.
+
+\begin{table}[htbp]
+\centering
+\caption{Tamanho da resposta completa do backend ($S_{orig}$) por volume}
+\label{tab:volumes-backend}
+\small
+\begin{tabular}{rr}
+\toprule
+\textbf{Clientes ($n$)} & \textbf{$S_{orig}$ (bytes)} \\
+\midrule
+10      & 2\,307 \\
+100     & 23\,108 \\
+1\,000  & 231\,946 \\
+10\,000 & 2\,329\,959 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Os dados são gerados uma única vez no arranque, e a lista completa é serializada em JSON também uma única vez. Cada pedido a \texttt{GET /clientes} devolve os bytes já preparados. Esta decisão tem em vista os benchmarks do Capítulo \ref{cap:benchmarks}, que devem medir o custo do middleware e não o da geração ou da serialização no backend.
+
+\section{Acesso restrito ao middleware}
+\noindent Se o backend aceitasse pedidos de qualquer origem, um cliente poderia contorná-lo e obter os dados completos sem passar pelo middleware. A Parte 1 identificou este \textit{bypass} como uma das ameaças à arquitetura. O backend usa, por isso, duas camadas de proteção (Tabela \ref{tab:protecao-backend}).
+
+\begin{table}[htbp]
+\centering
+\caption{Camadas de proteção do backend}
+\label{tab:protecao-backend}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{5.4cm}}
+\toprule
+\textbf{Camada} & \textbf{Implementação} & \textbf{O que impede} \\
+\midrule
+Rede & O servidor escuta apenas em \texttt{127.0.0.1:8001} & Pedidos de outras máquinas \\
+Chave partilhada & Cabeçalho \texttt{X-Backend-Key} comparado com \texttt{BACKEND\_KEY} em tempo constante (\texttt{hmac.compare\_digest}) & Pedidos de outros processos na mesma máquina \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent A verificação da chave é feita num \textit{middleware} HTTP do FastAPI e não em cada rota. Cobre assim todos os caminhos, incluindo os que não existem: sem a chave, a resposta é sempre \texttt{401} com a mensagem genérica \verb|{"erro": "Não autorizado"}|. Um atacante sem chave nem consegue saber que caminhos existem. A comparação em tempo constante evita que o tempo de resposta revele quantos caracteres da chave estão certos.
+
+\noindent Foram tomadas medidas adicionais para reduzir a informação que o backend revela:
+\begin{itemize}[leftmargin=*]
+    \item a documentação automática do FastAPI (\texttt{/docs}, \texttt{/redoc} e \texttt{/openapi.json}) está desativada;
+    \item o cabeçalho \texttt{server} foi retirado das respostas;
+    \item os erros não incluem detalhes internos.
+\end{itemize}
+\noindent O backend segue também o princípio \textit{fail-closed}: sem \texttt{BACKEND\_KEY} definida, recusa-se a arrancar, em vez de arrancar sem proteção.
+
+\noindent A chave partilhada não cifra o tráfego. Foi escolhida em vez de TLS mútuo (mTLS) por ser muito mais simples e suficiente para um protótipo em que os dois serviços correm na mesma máquina. O mTLS fica como trabalho futuro.
+
+\noindent A reprodução do protótipo a partir do README, descrita no Capítulo \ref{cap:validacao}, revelou uma falha nesta proteção. O modelo de configuração (\texttt{.env.example}) traz apenas o marcador \texttt{<gerar>} no lugar das chaves, e o middleware recusava arrancar com ele, mas o backend aceitava-o. Quem copiasse o modelo sem o alterar ficava com um backend que respondia a qualquer pedido com \texttt{X-Backend-Key: <gerar>}, um valor publicado no repositório. O backend passou a recusar chaves com menos de 32 caracteres, a mesma regra do middleware, e foram acrescentados testes que o confirmam.
+
+\noindent A separação entre os dois cenários dos benchmarks resulta naturalmente deste desenho. No acesso direto, o script de benchmark envia a chave ao backend, simulando um sistema sem camada de privacidade. No acesso através do middleware, o cliente só conhece o seu token. Não foi preciso abrir nenhuma porta traseira no backend para medir o caso sem middleware.
+
+\section{Codificação das respostas}
+\noindent Durante os primeiros testes manuais, os nomes com acentos apareciam errados no Windows PowerShell 5.1 (por exemplo, \texttt{InÃªs} em vez de \texttt{Inês}). A causa era a resposta declarar \texttt{application/json} sem \texttt{charset}, o que leva alguns clientes a assumir ISO-8859-1. Todas as respostas do backend, incluindo as de erro, passaram a declarar \texttt{application/json; charset=utf-8}, e foi acrescentado um teste para cada tipo de resposta.
+
+\section{Testes}
+\noindent O backend tem 22 testes no ficheiro \path{tests/test_backend.py} e mais 2 em \path{tests/test_segredos.py}. Correm com o \texttt{TestClient} do FastAPI, sem ser preciso ter um servidor a correr. A Tabela \ref{tab:testes-backend} resume o que verificam.
+
+\begin{table}[htbp]
+\centering
+\caption{Testes do backend de teste}
+\label{tab:testes-backend}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{>{\raggedright\arraybackslash}p{6.0cm}>{\raggedright\arraybackslash}p{7.6cm}c}
+\toprule
+\textbf{Teste} & \textbf{O que verifica} & \textbf{N.º} \\
+\midrule
+\texttt{test\_volume} & Cada volume (10, 100, 1\,000 e 10\,000) devolve exatamente $n$ registos & 4 \\
+\texttt{test\_esquema\_e\_regras} & Os 10 campos, NIF válido, email único, distrito válido, concelho coerente, formato do código postal, idade entre 18 e 90 anos e saldo não negativo com 2 casas & 1 \\
+\texttt{test\_reprodutivel} & A mesma semente gera os mesmos dados, e os primeiros registos não dependem do volume & 1 \\
+\texttt{test\_obter\_cliente} & \texttt{GET /clientes/\{id\}} devolve o cliente certo, e um id inexistente devolve 404 & 1 \\
+\texttt{test\_sem\_documentacao\_exposta} & \texttt{/docs}, \texttt{/redoc} e \texttt{/openapi.json} devolvem 404 & 1 \\
+\texttt{test\_json\_declara\_utf8} & Todas as respostas, incluindo as de erro, declaram \texttt{charset=utf-8} & 4 \\
+\texttt{test\_rejeita\_sem\_chave\_valida} & Sem chave, com chave errada ou com chave quase certa, a resposta é 401, em \texttt{/clientes}, \texttt{/clientes/1} e num caminho inexistente & 9 \\
+\texttt{test\_nao\_arranca\_sem\_chave} & Sem \texttt{BACKEND\_KEY}, o backend não arranca & 1 \\
+\texttt{test\_backend\_recusa\_*} (em \texttt{test\_segredos.py}) & O marcador \texttt{<gerar>} e as chaves com menos de 32 caracteres são recusados no arranque, e uma chave com 32 é aceite & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Os testes de rejeição sem chave antecipam um dos cenários de segurança do Capítulo \ref{cap:testes}, segundo o qual o backend não pode ser acessível diretamente. Esse cenário volta a ser verificado através da API completa, com um token válido de administrador e sem a chave do backend. Com o servidor a correr, confirmou-se ainda manualmente que os pedidos sem chave recebem 401, que os pedidos com chave recebem os dados e que o processo só escuta em \texttt{127.0.0.1:8001}.
+
+\section{Decisões de conceção}
+\noindent A Tabela \ref{tab:decisoes-backend} resume as principais decisões tomadas e as alternativas consideradas.
+
+\begin{table}[htbp]
+\centering
+\caption{Decisões de conceção do backend de teste}
+\label{tab:decisoes-backend}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{7.4cm}}
+\toprule
+\textbf{Decisão} & \textbf{Alternativa} & \textbf{Justificação} \\
+\midrule
+Recurso alargado com morada, código postal e concelho & Manter só o distrito, como na Parte 1 & Mais realista; permite mostrar a generalização hierárquica e torna mais visíveis os efeitos em $H(X)$, no tamanho mínimo de grupo e em $\Delta D$ \\
+Semente fixa & Dados novos a cada arranque & Testes e benchmarks reprodutíveis; os primeiros $k$ clientes são iguais para qualquer volume \\
+Dados gerados e serializados uma vez, no arranque & Gerar a cada pedido & Os benchmarks medem o custo do middleware e não o do backend \\
+Sem paginação & Paginação & A resposta completa é o $S_{orig}$ a comparar com o $S_{trans}$ \\
+Volume definido no arranque & Parâmetro no pedido (\texttt{?n=}) & Nenhum cliente consegue alterar os dados a partir do pedido \\
+Chave partilhada & TLS mútuo (mTLS) & Muito mais simples e suficiente para um protótipo numa só máquina; o mTLS fica como trabalho futuro \\
+Verificação da chave num \textit{middleware} HTTP & Verificação em cada rota & Cobre todos os caminhos, incluindo os inexistentes, e não depende de cada rota se lembrar de a fazer \\
+O backend guarda o distrito & O middleware deduz o distrito a partir do concelho & Mantém o middleware genérico, sem conhecimento do domínio \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limitações}
+\noindent O backend de teste é suficiente para exercitar e medir o middleware, mas importa reconhecer as seguintes limitações:
+\begin{itemize}[leftmargin=*]
+    \item A proteção por rede só funciona com o middleware e o backend na mesma máquina. Em máquinas separadas seria necessária uma rede interna ou uma \textit{firewall}.
+    \item A chave partilhada não cifra o tráfego: a comunicação entre o middleware e o backend é HTTP simples. Num ambiente real seria necessário TLS, ou mTLS.
+    \item A chave é estática, sem rotação, e quem a obtiver acede ao backend sem qualquer filtro.
+    \item Os dados sintéticos são plausíveis, mas não são estatisticamente representativos da população portuguesa: a tabela de concelhos é parcial e as distribuições foram escolhidas pelo grupo.
+    \item O recurso é um só, com dois pedidos de leitura. O protótipo não exercita escrita de dados, recursos relacionados nem respostas com estruturas aninhadas.
+\end{itemize}
