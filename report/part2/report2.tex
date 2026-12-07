@@ -1,4 +1,4 @@
-\documentclass[12pt,reqno, twoside]{amsbook}
+\documentclass[12pt,reqno, twoside, openany]{amsbook}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \usepackage{eurosym}
 \usepackage{amsmath}
@@ -20,6 +20,18 @@
 \usepackage{booktabs}
 \usepackage{float}
 \usepackage{url} % \path{} parte nomes de ficheiros longos no fim da linha
+
+% Formatação uniforme:
+% - \raggedbottom evita os espaços em branco esticados entre parágrafos e figuras
+%   quando uma figura ou tabela passa para a página seguinte;
+% - cada capítulo começa numa página nova, com exatamente uma página em branco
+%   entre capítulos (\paginabranca), em vez de depender da paridade da página.
+\raggedbottom
+\newcommand{\paginabranca}{\clearpage\thispagestyle{empty}\null\clearpage}
+\makeatletter
+\def\frontmatter{\clearpage\pagenumbering{roman}}
+\def\mainmatter{\clearpage\pagenumbering{arabic}}
+\makeatother
 
 \makeatletter
     \def\section{\@startsection{section}{1}%
@@ -102,15 +114,20 @@
 \thispagestyle{empty}
 
 \chapter*{Resumo}
-% A preencher no fim: resumo de todo o relatório da Parte 2.
-\noindent\textit{Resumo a preencher.}
+\noindent Os mecanismos de autorização tradicionais decidem se um pedido pode aceder a um recurso, mas não adaptam o conteúdo da resposta, pelo que um consumidor autorizado recebe muitas vezes mais dados pessoais do que a sua finalidade exige. A Parte 1 deste projeto fundamentou um middleware de privacidade que se coloca entre os clientes e o backend e transforma cada resposta segundo o perfil de quem a pede. Este relatório descreve a Parte 2, em que essa proposta foi implementada e avaliada.
+
+\noindent O protótipo, desenvolvido em Python com FastAPI, protege o sistema de clientes de um banco fictício, com dados sintéticos. O middleware valida um token JWT, lê o perfil apenas do token e aplica políticas declaradas em YAML, campo a campo: o administrador recebe a ficha completa, o analista recebe registos pseudonimizados, mascarados e generalizados, e o público recebe apenas agregados com um tamanho mínimo de grupo. Os campos não previstos são omitidos por defeito, e qualquer falha resulta em recusa. Um componente adaptativo mede a entropia de Shannon $H(X)$ da informação exposta, estima o risco do contexto $R(t)$ e, quando este ultrapassa um limiar, aplica uma variante mais restritiva da política que mantém uma utilidade mínima.
+
+\noindent O protótipo tem 224 testes automáticos, todos a passar. Com 10\,000 registos, o payload desce 22,7\,\% para o analista e 99,96\,\% para o público. Em contrapartida, a sobrecarga média vai de 4 a 7 ms por pedido até 100 registos e de 105 a 240 ms com 10\,000, e o middleware, num só processo, torna-se o gargalo com listas grandes. Dos cinco requisitos da Parte 1, quatro foram cumpridos e um parcialmente, a proteção do fluxo, por falta de cifra nas ligações. A validação e a reprodução a partir do README encontraram e corrigiram quatro falhas de segurança. O protótipo reduz a exposição de dados pessoais, mas não os anonimiza nem demonstra, por si só, conformidade com o RGPD.
 
 \vspace{0.5cm}
 \noindent\textbf{Palavras-chave:} Middleware de Privacidade, Minimização de Dados, Controlo de Acesso Adaptativo, Entropia de Shannon, RGPD.
 
+\paginabranca
 \renewcommand{\contentsname}{Índice}
 \tableofcontents
 
+\paginabranca
 \mainmatter
 
 \hyphenation{middleware privacy-aware proxy anonymization pseudonimization}
@@ -118,14 +135,23 @@
 \setcounter{page}{1} \pagenumbering{arabic}
 
 % Um ficheiro por capítulo, para cada elemento editar o seu sem conflitos.
+% Entre capítulos: exatamente uma página em branco.
 \input{capitulos/01-introducao}
+\paginabranca
 \input{capitulos/02-backend}
+\paginabranca
 \input{capitulos/03-middleware}
+\paginabranca
 \input{capitulos/04-adaptativo}
+\paginabranca
 \input{capitulos/05-testes}
+\paginabranca
 \input{capitulos/06-benchmarks}
+\paginabranca
 \input{capitulos/07-validacao}
+\paginabranca
 \input{capitulos/08-conclusoes}
+\paginabranca
 
 \renewcommand{\bibname}{Referências Bibliográficas}
 \bibliographystyle{unsrt}

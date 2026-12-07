@@ -35,6 +35,7 @@
     \item Cifrar as ligações com TLS entre o cliente e o middleware e com TLS mútuo entre o middleware e o backend, substituindo a chave partilhada.
     \item Guardar as chaves num cofre de segredos, com rotação periódica, e assinar os tokens com chave assimétrica (por exemplo, RS256), para que o middleware possa validá-los sem os poder emitir.
     \item Executar os componentes em contentores com rede interna isolada e testar esse isolamento.
+    \item Alargar a verificação de segurança para lá dos casos conhecidos, com testes baseados em propriedades, \textit{fuzzing} da API, análise estática do código e auditoria das dependências na integração contínua, e testes de intrusão por terceiros.
 \end{itemize}
 
 \noindent \textbf{Desempenho e disponibilidade.}
@@ -42,6 +43,7 @@
     \item Paginar as respostas do backend, para limitar o volume processado por pedido, que é a principal causa da sobrecarga medida.
     \item Correr vários processos do middleware atrás de um balanceador, o que reduz a saturação observada com 10 clientes e elimina o ponto único de falha.
     \item Avaliar serializadores JSON mais rápidos e calcular $H(X)$ por amostragem ou fora do caminho do pedido, uma vez que, com 10\,000 registos, esse cálculo custa cerca de 120 ms.
+    \item Recarregar as políticas sem reiniciar o middleware, mantendo a validação estrita, e exportar as métricas para um sistema de monitorização, em vez de as manter apenas em memória.
 \end{itemize}
 
 \noindent \textbf{Proteção formal da privacidade.}
@@ -64,7 +66,9 @@
     \item Repetir os benchmarks com o cliente noutra máquina e através de uma rede real, para medir o efeito da redução do payload no tempo de transmissão.
     \item Medir o custo da variante restrita e do cálculo de $H(X)$, que ficaram de fora desta avaliação.
     \item Usar um modelo de carga aberto, para observar o comportamento acima da saturação.
-    \item Alargar o protótipo a outros recursos e a dados com estrutura aninhada.
+    \item Reforçar o rigor estatístico, reiniciando os processos entre repetições e aumentando o número de repetições até os intervalos de confiança estabilizarem.
+    \item Alargar o protótipo a outros recursos, a pedidos de escrita e a dados com estrutura aninhada, e aproximar os dados sintéticos da população, com uma tabela completa de concelhos e distribuições baseadas em estatísticas oficiais.
+    \item Repetir a reprodução a partir do README numa máquina diferente, por alguém sem contacto prévio com o projeto.
 \end{itemize}
 
 \noindent Em conclusão, o protótipo demonstra que um middleware pode aplicar a minimização de dados prevista no RGPD sem alterar o backend, com políticas explícitas, verificáveis e testadas. O próximo passo não é acrescentar mais transformações, mas tornar a solução robusta numa infraestrutura real, eficiente com grandes volumes e assente em garantias formais de privacidade.
