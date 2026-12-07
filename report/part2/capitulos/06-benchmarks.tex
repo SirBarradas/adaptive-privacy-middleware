@@ -63,7 +63,7 @@ Pedidos por execução & 500, após 50 de aquecimento \\
 \end{equation}
 \noindent Reporta-se a média das dez diferenças com um intervalo de confiança de 95\,\% baseado na distribuição t de Student, como recomendado para comparações de desempenho \cite{georges2007}. Se o intervalo inclui zero, não se pode afirmar que haja diferença.
 
-\noindent O CPU é o tempo de CPU do processo do middleware e dos seus filhos a dividir pelo tempo real da execução, pelo que 100\,\% corresponde a um núcleo ocupado. A memória é o RSS do mesmo processo, amostrado a cada 100 ms com \texttt{psutil}. O tamanho das respostas, $S_{orig}$ e $S_{trans}$, e a entropia $H(X)$ usam as funções do próprio middleware, com as definições do Capítulo \ref{cap:adaptativo}; $\Delta D = S_{orig} - S_{trans}$. Como estes valores não dependem da carga, foram medidos uma vez por perfil e volume.
+\noindent O CPU é o tempo de CPU do processo do middleware e dos seus filhos a dividir pelo tempo real da execução, pelo que 100\,\% corresponde a um núcleo ocupado. A memória é o RSS do mesmo processo, amostrado a cada 100 ms com \texttt{psutil}. O tamanho das respostas, $S_{orig}$ e $S_{trans}$, e a entropia $H(X)$ usam as funções do próprio middleware, com as definições dos Capítulos \ref{cap:middleware} e \ref{cap:adaptativo}; a redução $\Delta D$ é a percentagem da Equação \ref{eq:delta-d}. Como estes valores não dependem da carga, foram medidos uma vez por perfil e volume.
 
 \noindent A medição completa correu a 5 de dezembro de 2026, num portátil com Windows 11, Python 3.13.17, 6 processadores lógicos e 15,8 GB de RAM, com o cliente, o backend e o middleware na mesma máquina. Dos 360\,000 pedidos, 4 falharam: 3 no analista com $n = 10\,000$ e $c = 10$, e 1 no público com $n = 1\,000$ e $c = 50$. A causa não ficou registada. Os resultados completos estão em \path{benchmarks/results/}.
 
@@ -77,7 +77,7 @@ Pedidos por execução & 500, após 50 de aquecimento \\
 \small
 \begin{tabular}{lrrrrrr}
 \toprule
-\textbf{Perfil} & $\boldsymbol{n}$ & $\boldsymbol{S_{orig}}$ \textbf{(B)} & $\boldsymbol{S_{trans}}$ \textbf{(B)} & \textbf{Redução} & $\boldsymbol{H}$ \textbf{antes} & $\boldsymbol{H}$ \textbf{depois} \\
+\textbf{Perfil} & $\boldsymbol{n}$ & $\boldsymbol{S_{orig}}$ \textbf{(B)} & $\boldsymbol{S_{trans}}$ \textbf{(B)} & $\boldsymbol{\Delta D}$ & $\boldsymbol{H}$ \textbf{antes} & $\boldsymbol{H}$ \textbf{depois} \\
 \midrule
 Administrador & 1\,000 & 231\,946 & 231\,946 & 0\,\% & 88,56 & 88,56 \\
 Analista & 1\,000 & 231\,946 & 179\,879 & 22,4\,\% & 88,56 & 59,73 \\
@@ -163,7 +163,7 @@ $\boldsymbol{n}$ & \textbf{Direto (ped./s)} & \textbf{Middleware (ped./s)} & \te
 \section{Custo do middleware versus ganho}
 \noindent O administrador mostra o custo puro da mediação: não ganha nada em payload nem em $H(X)$, mas paga entre 4 e 172 ms por pedido com $c = 1$, porque o middleware valida o token, recebe a resposta completa, interpreta-a e volta a serializá-la. O analista é o perfil mais caro e tem um ganho moderado, cerca de 22\,\% dos bytes e 39\,\% da entropia. O público tem o melhor compromisso: a agregação custa menos do que manter os registos e elimina quase todo o payload.
 
-\noindent Como o cliente e os servidores estavam na mesma máquina, a redução de bytes não se traduziu em ganho de latência. Numa ligação de 100 Mbit/s, cerca de 12,5 MB/s, o $\Delta D$ medido com 10\,000 registos corresponderia a uma poupança de cerca de 186 ms de transmissão no público e de 42 ms no analista. É uma estimativa simples, que ignora a latência da rede, o comportamento do TCP e a compressão, e que não foi medida.
+\noindent Como o cliente e os servidores estavam na mesma máquina, a redução de bytes não se traduziu em ganho de latência. Numa ligação de 100 Mbit/s, cerca de 12,5 MB/s, a diferença $S_{orig} - S_{trans}$ medida com 10\,000 registos corresponderia a uma poupança de cerca de 186 ms de transmissão no público e de 42 ms no analista. É uma estimativa simples, que ignora a latência da rede, o comportamento do TCP e a compressão, e que não foi medida.
 
 \noindent Em síntese, para respostas até cerca de 100 registos, o custo do middleware, de 4 a 7 ms com um pedido de cada vez, é pequeno face ao ganho de privacidade. Com 1\,000 ou mais registos por resposta, o middleware num só processo torna-se o gargalo do sistema. Paginar as respostas, correr vários processos do middleware ou usar um serializador JSON mais rápido são vias para reduzir este custo, que ficam por testar.
 
