@@ -175,3 +175,15 @@ $\boldsymbol{n}$ & \textbf{Direto (ped./s)} & \textbf{Middleware (ped./s)} & \te
     \item A carga foi gerada em ciclo fechado. Com um modelo aberto, em que os pedidos chegam a ritmo fixo, a degradação acima da saturação seria provavelmente maior.
     \item A entropia é a soma das entropias por atributo: ignora correlações entre atributos e não mede o risco de reidentificação.
 \end{itemize}
+
+\section{Conclusão e trabalho futuro}
+\noindent Os benchmarks responderam às quatro questões de avaliação. O middleware acrescenta uma sobrecarga mensurável e estatisticamente significativa em todos os volumes (QA1), que tem uma parte fixa de cerca de 4 a 5 ms e cresce de forma aproximadamente linear com o número de registos (QA2). Em troca, reduz o payload em cerca de 22\,\% para o analista e em mais de 99\,\% para o público, e a entropia exposta ao analista em 39\,\% (QA3). Num único processo, o middleware satura um núcleo a partir de 10 clientes simultâneos, e a sua memória cresce com o volume das respostas (QA4). O compromisso entre custo e ganho é, portanto, favorável para respostas pequenas e desfavorável para respostas com milhares de registos, em que o middleware se torna o gargalo do sistema.
+
+\noindent Estes resultados apontam para cinco linhas de trabalho futuro:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Reduzir o custo por pedido}, paginando as respostas do backend, correndo vários processos do middleware atrás de um balanceador e avaliando serializadores JSON mais rápidos. Cada medida deve ser comparada com os resultados deste capítulo, usando os mesmos scripts.
+    \item \textbf{Medir o que ficou de fora}: o custo do cálculo de $H(X)$ dentro do middleware e o desempenho da variante restrita (\texttt{RISCO\_ATIVO=1}).
+    \item \textbf{Separar o gerador de carga}, colocando o cliente noutra máquina e ligando os componentes através de uma rede real, para medir o efeito da redução do payload no tempo de transmissão, que aqui só foi estimado.
+    \item \textbf{Usar um modelo de carga aberto}, com pedidos a ritmo fixo, para observar o comportamento do middleware acima da saturação.
+    \item \textbf{Reforçar o rigor estatístico}, reiniciando os processos entre repetições, aumentando o número de repetições até os intervalos de confiança estabilizarem e registando a causa das falhas.
+\end{itemize}
