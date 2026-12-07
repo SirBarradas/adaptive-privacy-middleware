@@ -1,3 +1,70 @@
 \chapter{Conclusões e Trabalho Futuro}\label{cap:conclusoes}
-% Conclusões de todo o projeto e trabalho futuro.
-\noindent\textit{Capítulo a preencher.}
+
+\noindent A Parte 1 deste projeto propôs um middleware que adapta o conteúdo das respostas de uma API REST ao perfil de quem as pede, em vez de se limitar a autorizar ou recusar o acesso. A Parte 2 concretizou essa proposta num protótipo funcional e avaliou-o. A conclusão principal é que a abordagem é viável: o mesmo pedido produz três respostas diferentes, cada perfil recebe apenas o que a sua política prevê, qualquer falha resulta em recusa e não em exposição, e a redução de dados é mensurável. Essa proteção tem, contudo, um custo de desempenho que cresce com o volume de dados e que, na implementação atual, limita o protótipo a respostas de dimensão moderada.
+
+\section{Síntese dos resultados}
+\noindent Os quatro objetivos definidos no Capítulo \ref{cap:intro} foram atingidos, com as reservas indicadas em cada caso.
+
+\noindent \textbf{Implementar o protótipo.} O protótipo tem dois serviços em Python e FastAPI: um backend de teste com dados sintéticos e reprodutíveis, acessível apenas com uma chave partilhada (Capítulo \ref{cap:backend}), e o middleware, que valida o token, encaminha o pedido, aplica a política do perfil e regista métricas sem dados pessoais (Capítulo \ref{cap:middleware}). O componente adaptativo concretiza as três grandezas formalizadas na Parte 1: a entropia $H(X)$, o risco do contexto $R(t)$ e a utilidade $U$, com a garantia, verificada no arranque, de que o risco só pode tornar a política mais restritiva (Capítulo \ref{cap:adaptativo}).
+
+\noindent \textbf{Verificar o comportamento.} Os 224 testes automáticos passam com e sem adaptação ao risco (Capítulo \ref{cap:testes}). Comparam cada valor entregue com o resultado esperado, registo a registo, e cobrem os cenários de ataque previstos no plano, como tokens adulterados, perfis forjados, campos novos no backend, grupos abaixo de $k_{min}$ e acesso direto ao backend.
+
+\noindent \textbf{Medir o impacto.} Os benchmarks do Capítulo \ref{cap:benchmarks} quantificaram os dois lados do compromisso. Do lado do ganho, com 10\,000 registos, o payload desce 22,7\,\% para o analista e 99,96\,\% para o público, e a entropia exposta ao analista desce 39\,\%. Do lado do custo, a sobrecarga média com um pedido de cada vez vai de 4 a 7 ms até 100 registos e de 105 a 240 ms com 10\,000. Com 10 clientes simultâneos, o middleware, num único processo, já ocupa quase todo um núcleo. Com a variante restrita, a redução do analista sobe para cerca de 65\,\%, mantendo a utilidade no mínimo admitido.
+
+\noindent \textbf{Validar e documentar.} Dos cinco requisitos da Parte 1, quatro foram cumpridos e um ficou parcialmente cumprido, a proteção do fluxo, por falta de cifra nas ligações e de gestão de chaves (Capítulo \ref{cap:validacao}). A validação e a reprodução a partir do README encontraram e corrigiram quatro falhas de segurança, entre as quais a enumeração de clientes pelo perfil público e um backend que arrancava com uma chave conhecida.
+
+\section{Contribuições}
+\noindent Para além do protótipo, o trabalho deixa três contribuições que podem ser reutilizadas:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Políticas verificáveis.} As políticas estão separadas do código, omitem por defeito o que não preveem e são validadas no arranque. Em particular, uma variante restrita que exponha mais do que a política normal, ou que fique abaixo de $U_{min}$, impede o middleware de arrancar. Um erro de configuração não se transforma, assim, numa fuga de dados.
+    \item \textbf{Avaliação reprodutível.} Os scripts de benchmark medem, no mesmo procedimento, o custo da mediação e o ganho em payload e entropia, com repetições, ordem aleatória e intervalos de confiança. Os resultados, as tabelas e as figuras podem ser regenerados a partir do repositório.
+    \item \textbf{Leitura crítica das métricas.} A medição mostrou que nem todas as transformações reduzem a informação exposta: a pseudonimização do identificador e a mascaragem parcial do NIF ocultam o valor, mas não a capacidade de distinguir cada cliente. Este resultado reforça, com dados, que pseudonimizar não é anonimizar.
+\end{itemize}
+
+\section{Lições aprendidas}
+\noindent Três lições ultrapassam este protótipo. A primeira é que os testes só detetam o que preveem. O teste de registos sem dados pessoais verificava nomes, emails e NIFs, mas não o caminho do pedido, que continha o identificador do cliente. A segunda é que a reprodução por outra pessoa encontra falhas que os autores não veem: ninguém tinha tentado arrancar o backend com o modelo de configuração por alterar. A terceira é que reduzir bytes e reduzir risco são coisas diferentes. O público recebe menos de 0,1\,\% dos bytes originais, mas os registos do analista, com um quinto a menos de bytes, continuam a ser dados pessoais.
+
+\section{Limitações}
+\noindent As limitações foram discutidas em detalhe no Capítulo \ref{cap:validacao}. Em síntese, o protótipo reduz a exposição, mas não anonimiza nem demonstra conformidade legal; $R(t)$ e $U$ são modelos simplificados, sem calibração com dados reais; a avaliação usou dados sintéticos, um único recurso e uma única máquina; e as ligações entre os componentes não são cifradas.
+
+\section{Trabalho futuro}
+\noindent O trabalho futuro organiza-se em cinco direções, da mais imediata para uma instalação real à mais exploratória.
+
+\noindent \textbf{Segurança da infraestrutura.}
+\begin{itemize}[leftmargin=*]
+    \item Cifrar as ligações com TLS entre o cliente e o middleware e com TLS mútuo entre o middleware e o backend, substituindo a chave partilhada.
+    \item Guardar as chaves num cofre de segredos, com rotação periódica, e assinar os tokens com chave assimétrica (por exemplo, RS256), para que o middleware possa validá-los sem os poder emitir.
+    \item Executar os componentes em contentores com rede interna isolada e testar esse isolamento.
+\end{itemize}
+
+\noindent \textbf{Desempenho e disponibilidade.}
+\begin{itemize}[leftmargin=*]
+    \item Paginar as respostas do backend, para limitar o volume processado por pedido, que é a principal causa da sobrecarga medida.
+    \item Correr vários processos do middleware atrás de um balanceador, o que reduz a saturação observada com 10 clientes e elimina o ponto único de falha.
+    \item Avaliar serializadores JSON mais rápidos e calcular $H(X)$ por amostragem ou fora do caminho do pedido, uma vez que, com 10\,000 registos, esse cálculo custa cerca de 120 ms.
+\end{itemize}
+
+\noindent \textbf{Proteção formal da privacidade.}
+\begin{itemize}[leftmargin=*]
+    \item Aplicar $k$-anonimato ou $l$-diversidade aos registos do analista, e não apenas às agregações do público.
+    \item Acrescentar ruído calibrado às agregações, segundo a privacidade diferencial, para resistir a consultas repetidas.
+    \item Rodar a chave de pseudonimização por período ou por destinatário, para impedir o seguimento de um cliente entre pedidos, e substituir os identificadores sequenciais.
+    \item Medir o risco de reidentificação de forma direta, por exemplo através da proporção de registos únicos nos quase-identificadores, em complemento de $H(X)$.
+\end{itemize}
+
+\noindent \textbf{Componente adaptativo.}
+\begin{itemize}[leftmargin=*]
+    \item Incluir no token a finalidade, de forma assinada, e acrescentar fatores como a frequência de pedidos e o histórico do utilizador.
+    \item Calibrar os pesos e o limiar de $R(t)$ com dados reais de utilização e passar de dois níveis de política para vários.
+    \item Definir uma utilidade que dependa do uso efetivo dos dados e que se aplique também ao modo agregado.
+\end{itemize}
+
+\noindent \textbf{Avaliação.}
+\begin{itemize}[leftmargin=*]
+    \item Repetir os benchmarks com o cliente noutra máquina e através de uma rede real, para medir o efeito da redução do payload no tempo de transmissão.
+    \item Medir o custo da variante restrita e do cálculo de $H(X)$, que ficaram de fora desta avaliação.
+    \item Usar um modelo de carga aberto, para observar o comportamento acima da saturação.
+    \item Alargar o protótipo a outros recursos e a dados com estrutura aninhada.
+\end{itemize}
+
+\noindent Em conclusão, o protótipo demonstra que um middleware pode aplicar a minimização de dados prevista no RGPD sem alterar o backend, com políticas explícitas, verificáveis e testadas. O próximo passo não é acrescentar mais transformações, mas tornar a solução robusta numa infraestrutura real, eficiente com grandes volumes e assente em garantias formais de privacidade.

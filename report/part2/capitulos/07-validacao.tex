@@ -100,3 +100,16 @@ Ensaio curto dos benchmarks & OK & Sobrecarga com $c = 1$ de 3,7 a 5,5 ms, coere
 \noindent \textbf{$R(t)$ e $U$ foram simplificados.} $R(t)$ é uma soma ponderada de três fatores binários, com pesos e limiar fixados pelo grupo, sem calibração com dados reais. A finalidade vem de um cabeçalho declarado pelo cliente e não assinado, a origem é o IP da ligação TCP, o que deixa de funcionar atrás de um proxy reverso, e a decisão tem apenas dois níveis. $U$ é uma propriedade estática da política e não depende do uso real dos dados. Como o risco só pode tornar a política mais restritiva, estas simplificações não aumentam a exposição, mas $R(t)$ e $U$ devem ser lidos como ilustração do mecanismo da Parte 1, não como modelos validados.
 
 \noindent Acrescem duas limitações de âmbito: todos os resultados foram obtidos com dados sintéticos, gerados com Faker, e o protótipo cobre um único recurso.
+
+\section{Conclusão e trabalho futuro}
+\noindent A validação confirmou que o protótipo cumpre o essencial do que a Parte 1 lhe exigia. Os requisitos que dependem da lógica do middleware, como a autorização antes da transformação, as políticas explícitas, a verificação automática e a medição do impacto, estão cumpridos e têm testes. O requisito que depende da infraestrutura, a proteção do fluxo e dos componentes, ficou parcialmente cumprido. A validação foi além da classificação: encontrou e corrigiu quatro falhas de segurança, uma delas apenas graças à reprodução por um elemento que não programou o middleware. Ficou também claro o que o protótipo não garante: reduz a exposição, mas não anonimiza nem demonstra conformidade legal.
+
+\noindent O trabalho futuro decorre diretamente das lacunas identificadas:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Completar a proteção do fluxo}, com TLS entre o cliente e o middleware e TLS mútuo entre o middleware e o backend, e com o isolamento de rede dos dois serviços testado em contentores ou numa rede interna.
+    \item \textbf{Reforçar a gestão de chaves}, com um cofre de segredos, rotação periódica e tokens assinados com chave assimétrica (por exemplo, RS256), para que quem valida os tokens não os possa emitir.
+    \item \textbf{Garantir a disponibilidade}, com várias instâncias do middleware e verificação de saúde, eliminando o ponto único de falha.
+    \item \textbf{Alargar a verificação de segurança}, com análise estática do código, auditoria das dependências, \textit{fuzzing} da API e testes de intrusão por terceiros.
+    \item \textbf{Aproximar a proteção da anonimização}, aplicando $k$-anonimato aos registos do analista, rodando a chave de pseudonimização e medindo diretamente o risco de reidentificação.
+    \item \textbf{Repetir a reprodução} numa máquina diferente e por alguém sem contacto prévio com o projeto, incluindo a medição completa dos benchmarks.
+\end{itemize}
